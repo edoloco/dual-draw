@@ -1,12 +1,16 @@
 name: Compilar DUAL Draw
 
-# Cada envío a main compila y publica una versión nueva (APK en Releases).
+# Cada envío a main compila y publica una versión nueva en Releases: DualDraw.apk y, después, DualDraw-Windows.zip.
+# Un pull request solo compila y prueba; el programa de Windows queda adjunto a esa ejecución, sin publicarse.
 # El número sale de la hora de compilación: una versión nueva siempre es "más nueva" que la anterior.
 
 on:
   push:
     branches: [main]
     paths-ignore: ['**.md']   # cambios solo en documentación no publican versión
+  pull_request:
+    branches: [main]
+    paths-ignore: ['**.md']
   workflow_dispatch:
 
 permissions:
@@ -15,13 +19,18 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Número de versión
+        id: v
         run: |
           echo "VERSION_CODE=$(( $(date +%s) / 60 ))" >> $GITHUB_ENV
-          echo "VERSION_NAME=0.$(TZ=America/Santiago date +%y%m%d.%H%M)" >> $GITHUB_ENV
+          V=0.$(TZ=America/Santiago date +%y%m%d.%H%M)
+          echo "VERSION_NAME=$V" >> $GITHUB_ENV
+          echo "version=$V" >> $GITHUB_OUTPUT
           echo "NOTA=$(git log -1 --pretty=%s | head -c 300)" >> $GITHUB_ENV
 
       - uses: actions/setup-java@v4
@@ -40,6 +49,7 @@ jobs:
         run: cp app/build/outputs/apk/release/*.apk DualDraw.apk
 
       - name: Publicar
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION_NAME }}
@@ -49,3 +59,66 @@ jobs:
           body: |
             Versión ${{ env.VERSION_NAME }}. Incluye: ${{ env.NOTA }}
             DualDraw.apk: la misma app para los dos teléfonos (al abrirla se elige Principal, Extendido o Un solo teléfono).
+            DualDraw-Windows.zip (aparece unos minutos después): el programa para Windows. Se descomprime y se abre "DUAL Draw.exe"; no hay que instalar nada.
+
+  windows:
+    needs: build
+    runs-on: windows-latest
+    env:
+      VERSION_NAME: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Compilar para PC
+        shell: bash
+        run: ./desktop/build.sh
+
+      - name: Empaquetar (Java incluido)
+        shell: bash
+        run: |
+          jpackage --type app-image --name "DUAL Draw" --dest out \
+            --input desktop/build/jar --main-jar dualdraw.jar --main-class cl.dualdraw.DesktopMain \
+            --icon desktop/build/dd.ico --app-version 1.0.0 --vendor "DUAL Draw" \
+            --description "DUAL Draw: programa de dibujo" \
+            --add-modules java.base,java.desktop,java.datatransfer,java.logging,java.prefs,java.xml,jdk.crypto.ec,jdk.charsets,jdk.unsupported,jdk.localedata \
+            --java-options "-Dsun.java2d.uiScale=1" --java-options "-Ddd.version=$VERSION_NAME" \
+            --java-options "-Dsun.java2d.d3d=false" --java-options "-Dsun.java2d.noddraw=true" \
+            --java-options "-XX:MaxRAMPercentage=60" --java-options "--enable-preview" \
+            --java-options "--enable-native-access=ALL-UNNAMED"
+
+      - name: Probar el programa (abrir, dibujar, exportar, cerrar)
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $env:APPDATA = "$env:RUNNER_TEMP\datos"
+          java "-Dsun.java2d.uiScale=1" "-Dstdout.encoding=UTF-8" desktop/prueba/Prueba.java "out/DUAL Draw/DUAL Draw.exe"
+
+      - name: Fotos de la prueba
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fotos-windows
+          path: desktop/build/fotos
+
+      - name: Comprimir
+        shell: pwsh
+        run: Compress-Archive -Path "out/DUAL Draw" -DestinationPath DualDraw-Windows.zip
+
+      - name: Adjuntar a la ejecución (pull request)
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DualDraw-Windows
+          path: out
+
+      - name: Publicar
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION_NAME }}
+          files: DualDraw-Windows.zip

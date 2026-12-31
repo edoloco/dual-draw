@@ -52,6 +52,9 @@ public class DualDrawActivity extends Activity implements Link.Listener {
     static volatile boolean open;
     static DualDrawActivity live;
     static DrawDoc doc;   // uno por proceso
+    /** Versión para Windows (la prende DesktopMain): ventana ancha con mouse y teclado. En los teléfonos es false. */
+    static boolean desk;
+    static volatile Thread saver;   // guardado en curso (el PC lo espera antes de cerrarse)
 
     static final int ORANGE = 0xFFF57C1F, GREEN = 0xFF2FA866;   // naranjo: lo elegido (único color de acento)
     // interfaz grafito y neutra, para que lo que resalte sea el dibujo
@@ -120,7 +123,9 @@ public class DualDrawActivity extends Activity implements Link.Listener {
     private boolean editing() { return !"view".equals(mode); }
     private boolean linked() { return !"solo".equals(mode); }
     /** Un solo teléfono: siempre parado, arriba la obra y abajo el lienzo. */
-    private boolean solo() { return "solo".equals(mode); }
+    private boolean solo() { return "solo".equals(mode) && !desk; }
+    /** Windows sin otro equipo: herramientas | lienzo | color y capas, todo fijo en una ventana. */
+    private boolean deskSolo() { return "solo".equals(mode) && desk; }
     private boolean online() { return linked() && hub.connected(); }
 
     /** Ícono: las dos pantallas (una sobre la otra) y la punta de un lápiz asomando. Diseño propio. */
@@ -214,6 +219,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         View content;
         if ("view".equals(mode)) content = buildViewer();
         else if ("edit".equals(mode)) content = buildEditor();
+        else if (desk) content = buildViewer();
         else {
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
@@ -230,7 +236,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         immersive();
         // sin un dibujo en curso: primero se elige el tamaño
         if (fresh) h.postDelayed(this::askSize, 400);
-        if (!editing()) h.postDelayed(() -> { if (!isFinishing()) Updater.checkQuiet(this); }, 2500);
+        if (!editing() || desk) h.postDelayed(() -> { if (!isFinishing()) Updater.checkQuiet(this); }, 2500);
     }
 
     // ======================= si algo se cae =======================
@@ -244,6 +250,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
                 w.println("DUAL Draw " + Updater.installed(this) + " · " + android.os.Build.MODEL + " · Android " + android.os.Build.VERSION.RELEASE);
                 e.printStackTrace(w);
             } catch (Exception ignored) { }
+            if (desk) e.printStackTrace();
             if (prev != null) prev.uncaughtException(t, e);
         });
         if (!f.exists()) return;
@@ -259,7 +266,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         h.postDelayed(() -> {
             if (isFinishing()) return;
             new android.app.AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
-                    .setTitle("DUAL Draw se cerró la última vez")
+                    .setTitle(desk ? "Hubo un error la última vez" : "DUAL Draw se cerró la última vez")
                     .setMessage("Copia esto y mándalo para arreglarlo:\n\n" + err)
                     .setPositiveButton("Copiar", (d, w) -> {
                         android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
@@ -279,11 +286,14 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         col.setGravity(Gravity.CENTER);
         col.setBackgroundColor(BG);
         col.setPadding(dp(24), dp(24), dp(24), dp(24));
-        TextView t = label("DUAL Draw · ¿qué papel tiene este teléfono?", 20);
+        TextView t = label("DUAL Draw · ¿qué papel tiene este " + (desk ? "PC?" : "teléfono?"), 20);
         t.setTextColor(Color.WHITE);
         t.setGravity(Gravity.CENTER);
         col.addView(t);
-        String[][] r = {{"view", "Principal", "Arriba: la obra completa con los paneles de color y capas"},
+        String[][] r = desk ? new String[][]{{"solo", "Solo este PC", "Todo en esta ventana"},
+                {"view", "Principal", "La obra, el color y las capas aquí; se dibuja en el teléfono"},
+                {"edit", "Extendido", "El lienzo aquí; la obra, el color y las capas en el teléfono"}}
+                : new String[][]{{"view", "Principal", "Arriba: la obra completa con los paneles de color y capas"},
                 {"edit", "Extendido", "Abajo: el lienzo para dibujar con zoom"},
                 {"solo", "Un solo teléfono", "Todo junto en esta pantalla"}};
         for (String[] x : r) {
@@ -293,7 +303,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
             card.setBackground(panelBg(16));
             TextView a = label(x[1], 18);
             TextView b = label(x[2], 13);
-            a.setCompoundDrawables(ico("view".equals(x[0]) ? R.drawable.ico_imagen : "edit".equals(x[0]) ? R.drawable.ico_lapiz : R.drawable.ico_telefono, 20, ORANGE), null, null, null);
+            a.setCompoundDrawables(ico("view".equals(x[0]) ? R.drawable.ico_imagen : "edit".equals(x[0]) ? R.drawable.ico_lapiz : desk ? R.drawable.ico_paneles : R.drawable.ico_telefono, 20, ORANGE), null, null, null);
             a.setCompoundDrawablePadding(dp(10));
             b.setTextColor(MUTED);
             b.setPadding(dp(30), dp(2), 0, 0);
@@ -307,21 +317,34 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         setContentView(col);
     }
 
-    private String roleName() { return "view".equals(mode) ? "Principal" : "edit".equals(mode) ? "Extendido" : "Un solo teléfono"; }
+    private String roleName() { return "view".equals(mode) ? "Principal" : "edit".equals(mode) ? "Extendido" : desk ? "solo" : "Un solo teléfono"; }
 
     /** ☰: conexión, actualizar, cambiar de papel, cerrar. */
     private void appMenu() {
-        new Ui.Sheet(this).title("DUAL Draw").message("Este teléfono: " + roleName() + (linked() ? (online() ? " · conectado" : " · buscando al otro teléfono") : ""))
-                .option(R.drawable.ico_wifi, "Conexión", "IP de este teléfono y conectar a mano", this::connectionDialog)
-                .option(R.drawable.ico_actualizar, "Buscar actualización", "Actualiza los dos teléfonos juntos", () -> Updater.check(this))
-                .option(R.drawable.ico_telefono, "Cambiar el papel de este teléfono", "Principal, Extendido o un solo teléfono", () -> {
+        new Ui.Sheet(this).title("DUAL Draw").message((desk ? "Este PC: " : "Este teléfono: ") + roleName() + (linked() ? (online() ? " · conectado" : " · buscando al otro teléfono") : ""))
+                .optionIf(!deskSolo(), R.drawable.ico_wifi, "Conexión", "IP de este " + (desk ? "PC" : "teléfono") + " y conectar a mano", this::connectionDialog)
+                .optionIf(desk, R.drawable.ico_ajustes, "Atajos y tableta", "Teclado, mouse y lápiz", this::shortcuts)
+                .option(R.drawable.ico_actualizar, "Buscar actualización", desk ? "Tienes la " + Updater.installed(this) : "Actualiza los dos teléfonos juntos", () -> Updater.check(this))
+                .option(R.drawable.ico_telefono, desk ? "Usar con un teléfono" : "Cambiar el papel de este teléfono", desk ? "O volver a usar solo este PC" : "Principal, Extendido o un solo teléfono", () -> {
                     prefs.edit().remove("role").apply();
                     LinkService.stop(this);
                     closing = true;
                     recreate();
                 })
-                .option(R.drawable.ico_cerrar, "Cerrar DUAL Draw", "En los dos teléfonos", this::closeBoth)
+                .option(R.drawable.ico_cerrar, "Cerrar DUAL Draw", deskSolo() ? "El dibujo queda guardado" : desk ? "Aquí y en el teléfono" : "En los dos teléfonos", this::closeBoth)
                 .button("Volver", false, null).show();
+    }
+
+    /** Windows: qué hace cada tecla y si se encontró la tableta. */
+    private void shortcuts() {
+        new Ui.Sheet(this).title("Atajos y tableta").message("Rueda: acercar o alejar. Botón derecho, el del medio o Espacio + arrastrar: mover la hoja."
+                + "\nB pincel · E borrador · G balde · I gotero · V transformar · P pluma · T texto · W varita · L lazo · U formas"
+                + "\n[ y ] o coma y punto: tamaño · + y −: zoom · Ctrl+0: ver todo"
+                + "\nCtrl+Z deshacer · Ctrl+Y rehacer · Supr borra la selección"
+                + "\nCtrl+N nuevo · Ctrl+O abrir PSD · Ctrl+S guardar PSD · Ctrl+E guardar PNG"
+                + "\nTransformar: arrastrar mueve, la rueda cambia el tamaño, Shift + rueda gira, Enter aplica, Esc cancela."
+                + "\nBotón derecho en Formas o Pluma: más opciones."
+                + "\n\nTableta: " + System.getProperty("dd.tablet", "sin información")).button("Listo", true, null).show();
     }
 
     private void connectionDialog() {
@@ -330,8 +353,8 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         ip.setText(prefs.getString("ip", ""));
         ip.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
         new Ui.Sheet(this).title("Conexión")
-                .message("Este teléfono: " + roleName() + "\nIP en el WiFi: " + Net.localIp() + "\nEstado: "
-                        + (online() ? "conectado con " + LinkService.peer() : "sin conexión") + "\n\nLos dos teléfonos deben estar en el mismo WiFi "
+                .message((desk ? "Este PC: " : "Este teléfono: ") + roleName() + "\nIP en el WiFi: " + Net.localIp() + "\nEstado: "
+                        + (online() ? "conectado con " + LinkService.peer() : "sin conexión") + "\n\nLos dos " + (desk ? "equipos" : "teléfonos") + " deben estar en el mismo WiFi "
                         + "(o en la zona WiFi de uno de ellos). Se encuentran solos; si no, escribe aquí la IP del otro.")
                 .view(ip)
                 .button("Cerrar", false, null)
@@ -470,13 +493,27 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         return v;
     }
 
+    private void askNew() {
+        new Ui.Sheet(this).title("¿Empezar un dibujo nuevo?").message("Se borra el dibujo actual (guarda antes un PNG si lo quieres).")
+                .button("Cancelar", false, null).button("Nuevo", true, this::askSize).show();
+    }
+
+    private void askOpen() {
+        new Ui.Sheet(this).title("¿Abrir un PSD?").message("Reemplaza el dibujo actual (guárdalo antes si lo quieres).")
+                .button("Cancelar", false, null).button("Elegir archivo", true, () -> {
+                    try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                            .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/vnd.adobe.photoshop", "application/x-photoshop", "image/psd", "application/octet-stream"}), 52); }
+                    catch (Exception e) { Toast.makeText(this, "No hay explorador de archivos", Toast.LENGTH_SHORT).show(); }
+                }).show();
+    }
+
     /**
      * Principal: paneles FIJOS, como DUAL Motion: color a la izquierda, capas a la derecha y al medio la barra de
      * archivo con la obra debajo (los paneles no tapan la obra ni se mueven). En "un solo teléfono" la obra va
      * entera arriba con los paneles flotando (escondidos), como antes.
      */
     private View buildViewer() {
-        final boolean fixed = "view".equals(mode);
+        final boolean fixed = "view".equals(mode) || deskSolo();
         FrameLayout f = new FrameLayout(this);
         f.setClipChildren(false);
         viewer = new Board(false);
@@ -499,17 +536,11 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         top.addView(sizeLabel);
         if (!fixed) top.addView(pill(R.drawable.ico_paneles, "Paneles", v -> { soloPanel = (soloPanel + 1) % 3; applyPanels(); }));
         top.addView(pill(R.drawable.ico_menu, "", v -> appMenu()));
-        top.addView(pill(R.drawable.ico_nuevo, "Nuevo", v -> new Ui.Sheet(this).title("¿Empezar un dibujo nuevo?").message("Se borra el dibujo actual (guarda antes un PNG si lo quieres).")
-                .button("Cancelar", false, null).button("Nuevo", true, this::askSize).show()));
+        top.addView(pill(R.drawable.ico_nuevo, "Nuevo", v -> askNew()));
         top.addView(pill(R.drawable.ico_guardar, "PNG", v -> exportPng()));
         top.addView(pill(R.drawable.ico_guardar, "PSD", v -> exportPsd()));
-        top.addView(pill(R.drawable.ico_abrir, "Abrir PSD", v -> new Ui.Sheet(this).title("¿Abrir un PSD?").message("Reemplaza el dibujo actual (guárdalo antes si lo quieres).")
-                .button("Cancelar", false, null).button("Elegir archivo", true, () -> {
-                    try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-                            .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/vnd.adobe.photoshop", "application/x-photoshop", "image/psd", "application/octet-stream"}), 52); }
-                    catch (Exception e) { Toast.makeText(this, "No hay explorador de archivos", Toast.LENGTH_SHORT).show(); }
-                }).show()));
-        top.addView(pill(R.drawable.ico_cerrar, "", v -> closeBoth()));
+        top.addView(pill(R.drawable.ico_abrir, "Abrir PSD", v -> askOpen()));
+        if (!desk) top.addView(pill(R.drawable.ico_cerrar, "", v -> closeBoth()));   // en el PC está la X de la ventana
         if (!fixed) {
             android.widget.HorizontalScrollView bar = new android.widget.HorizontalScrollView(this);
             bar.setHorizontalScrollBarEnabled(false);
@@ -603,6 +634,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
             grid.addView(row);
         }
         rightPanel.addView(grid);
+        if (deskSolo()) return deskBoard(top, f);
         if (fixed) return fixedRow(top, f);
         FrameLayout.LayoutParams rl = new FrameLayout.LayoutParams(dp(226), -2, Gravity.END | Gravity.TOP);
         rl.rightMargin = dp(10);
@@ -647,6 +679,43 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         row.addView(center, clp);
         row.addView(rightPanel, new LinearLayout.LayoutParams(dp(226), -1));
         return row;
+    }
+
+    /**
+     * Windows: la barra de archivo arriba y, debajo, la mesa completa: herramientas | lienzo | tamaño y opacidad |
+     * columna con el navegador (la obra entera, si hay alto), el color y las capas.
+     */
+    private View deskBoard(Glass2 top, FrameLayout obra) {
+        LinearLayout all = new LinearLayout(this);
+        all.setOrientation(LinearLayout.VERTICAL);
+        android.widget.HorizontalScrollView bar = new android.widget.HorizontalScrollView(this);
+        bar.setHorizontalScrollBarEnabled(false);
+        bar.addView(top, new FrameLayout.LayoutParams(-2, dp(46)));
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, dp(46));
+        bl.setMargins(dp(10), dp(8), dp(10), 0);
+        all.addView(bar, bl);
+        LinearLayout row = new LinearLayout(this);
+        row.addView(buildEditor(), new LinearLayout.LayoutParams(0, -1, 1));
+        LinearLayout side = new LinearLayout(this) {
+            @Override protected void onMeasure(int ws, int hs) {   // en ventanas bajas el navegador deja su lugar a las capas
+                obra.setVisibility(MeasureSpec.getSize(hs) >= dp(780) ? View.VISIBLE : View.GONE);
+                super.onMeasure(ws, hs);
+            }
+        };
+        side.setOrientation(LinearLayout.VERTICAL);
+        side.setPadding(0, dp(8), dp(10), dp(18));
+        obra.setBackground(roundBg(WELL, dp(14)));
+        obra.setPadding(dp(6), dp(6), dp(6), dp(6));
+        LinearLayout.LayoutParams ol = new LinearLayout.LayoutParams(-1, dp(140));
+        ol.bottomMargin = dp(8);
+        side.addView(obra, ol);
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(-1, -2);
+        cl.bottomMargin = dp(8);
+        side.addView(leftPanel, cl);
+        side.addView(rightPanel, new LinearLayout.LayoutParams(-1, 0, 1));
+        row.addView(side, new LinearLayout.LayoutParams(dp(236), -1));
+        all.addView(row, new LinearLayout.LayoutParams(-1, 0, 1));
+        return all;
     }
 
     private static android.graphics.drawable.GradientDrawable roundBg(int color, float r) {
@@ -858,7 +927,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         xfBar.setPadding(dp(6), dp(2), dp(6), dp(2));
         xfBar.setBackground(panelBg(14));
         xfBar.setElevation(dp(10));
-        xfBar.addView(label("Transformar: 1 dedo mueve · 2 dedos escalan y giran", 12));
+        xfBar.addView(label(desk ? "Transformar: arrastrar mueve · rueda = tamaño · Shift + rueda = girar" : "Transformar: 1 dedo mueve · 2 dedos escalan y giran", 12));
         xfBar.addView(pill(R.drawable.ico_listo, "Aplicar", v -> commitXform()));
         xfBar.addView(pill(R.drawable.ico_restablecer, "", v -> { if (xf != null) { xf.reset(); sendXf(true); editor.invalidate(); } }));
         xfBar.addView(pill(R.drawable.ico_cerrar, "", v -> cancelXform()));
@@ -1040,8 +1109,8 @@ public class DualDrawActivity extends Activity implements Link.Listener {
                 b.setOnLongClickListener(v -> {
                     new Ui.Sheet(this).title("Pluma")
                             .option(R.drawable.ico_pluma, -1, "Pluma", "Toca: punto recto · arrastra: curva · toca el 1er punto: cerrar", !penOff, () -> pickPen(false))
-                            .option(R.drawable.ico_distanciado, -1, "Vector distanciado", "El punto aparece unos 3 cm sobre el dedo; al soltar queda ahí. "
-                                    + "Apoya el dedo sobre un punto para moverlo", penOff, () -> pickPen(true)).show();
+                            .option(R.drawable.ico_distanciado, -1, "Vector distanciado", "El punto aparece unos 3 cm sobre el " + (desk ? "cursor" : "dedo") + "; al soltar queda ahí. "
+                                    + (desk ? "Arrastra un punto para moverlo" : "Apoya el dedo sobre un punto para moverlo"), penOff, () -> pickPen(true)).show();
                     return true;
                 });
                 break;
@@ -1164,6 +1233,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         box.addView(rs);
         Ui.Sheet sh = new Ui.Sheet(this).title(cur == null ? "Texto nuevo" : "Editar texto").view(box).button("Cancelar", false, null);
         if (cur != null) sh.button("Borrar", false, () -> op(opj("vec", "a", "del", "l", layer, "i", idx)));
+        if (desk) sh.dialog().setCanceledOnTouchOutside(false);   // un clic afuera no bota lo escrito
         sh.button("Listo", true, () -> {
             v.text = et.getText().toString();
             if (v.text.trim().isEmpty()) { if (cur != null) op(opj("vec", "a", "del", "l", layer, "i", idx)); return; }
@@ -1312,7 +1382,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
             LinearLayout row = new LinearLayout(this);
             for (int c = 0; c < cols && r * cols + c < items.size(); c++) {
                 Kind k = items.get(r * cols + c);
-                Tool b = new Tool(k.icon, k.name);
+                Tool b = new Tool(k.icon, desk ? k.name.replace("mantén", "clic derecho") : k.name);
                 wireTool(k.id, b);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(cell), dp(cell));
                 lp.setMargins(dp(2), dp(2), dp(2), dp(2));
@@ -1509,6 +1579,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
                 }).show();
     }
 
+    private final Runnable saveLater = () -> { if (!isFinishing()) save(); };
     private final Runnable refreshLater = this::refreshLayers;
     private final Runnable blurLater = () -> { if (viewer != null) viewer.rebuildBlur(); };
 
@@ -1532,6 +1603,8 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         h.postDelayed(refreshLater, 120);
         h.removeCallbacks(blurLater);
         h.postDelayed(blurLater, 300);
+        // en el PC nadie avisa si se apaga de golpe: se guarda a los pocos segundos del último cambio
+        if (desk && editing() && open) { h.removeCallbacks(saveLater); h.postDelayed(saveLater, 4000); }
     }
 
     private void refreshLayers() {
@@ -1622,6 +1695,62 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         return super.dispatchGenericMotionEvent(e);
     }
 
+    /** Windows: Esc suelta lo que se está haciendo (transformar, pluma, selección); nunca cierra el programa. */
+    @Override public void onBackPressed() {
+        if (!desk) { super.onBackPressed(); return; }
+        if (mode == null || editor == null || doc.stroking) return;
+        if (tool == T_XFORM) cancelXform();
+        else if (editor.pv != null) editor.penFinish();
+        else if (doc.hasSel) request(opj("selClear"));
+        else if (tool != T_DRAW) set("tool", T_DRAW);
+    }
+
+    /** Windows: atajos de teclado (los de siempre en los programas de dibujo). */
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        if (!desk || mode == null || doc == null) return super.dispatchKeyEvent(e);
+        int k = e.getKeyCode();
+        boolean down = e.getAction() == android.view.KeyEvent.ACTION_DOWN;
+        if (k == android.view.KeyEvent.KEYCODE_ESCAPE || e.isAltPressed() && !e.isCtrlPressed()) return super.dispatchKeyEvent(e);
+        if (!down || doc.stroking) return true;
+        if (e.isCtrlPressed()) switch (k) {
+            case android.view.KeyEvent.KEYCODE_Z: request(opj(e.isShiftPressed() ? "redo" : "undo")); return true;
+            case android.view.KeyEvent.KEYCODE_Y: request(opj("redo")); return true;
+            case android.view.KeyEvent.KEYCODE_S: exportPsd(); return true;
+            case android.view.KeyEvent.KEYCODE_E: exportPng(); return true;
+            case android.view.KeyEvent.KEYCODE_O: askOpen(); return true;
+            case android.view.KeyEvent.KEYCODE_N: askNew(); return true;
+            case android.view.KeyEvent.KEYCODE_D: request(opj("selClear")); return true;
+            case android.view.KeyEvent.KEYCODE_0: if (editor != null) editor.fit(); return true;
+            case android.view.KeyEvent.KEYCODE_PLUS: case android.view.KeyEvent.KEYCODE_EQUALS: if (editor != null) editor.zoomBy(1.25f); return true;
+            case android.view.KeyEvent.KEYCODE_MINUS: if (editor != null) editor.zoomBy(0.8f); return true;
+            default: return true;
+        }
+        switch (k) {
+            case android.view.KeyEvent.KEYCODE_B: if (DrawDoc.eraser(brush)) set("brush", prefs.getInt("dwLastBrush", DrawDoc.INK)); set("tool", T_DRAW); return true;
+            case android.view.KeyEvent.KEYCODE_E: if (!DrawDoc.eraser(brush)) { prefs.edit().putInt("dwLastBrush", brush).apply(); set("brush", DrawDoc.ERASER); } set("tool", T_DRAW); return true;
+            case android.view.KeyEvent.KEYCODE_G: set("tool", T_FILL); return true;
+            case android.view.KeyEvent.KEYCODE_I: set("tool", T_PICK); return true;
+            case android.view.KeyEvent.KEYCODE_V: if (tool != T_XFORM) set("tool", T_XFORM); return true;
+            case android.view.KeyEvent.KEYCODE_P: set("tool", T_PEN); return true;
+            case android.view.KeyEvent.KEYCODE_T: set("tool", T_TEXT); return true;
+            case android.view.KeyEvent.KEYCODE_W: set("tool", T_WAND); return true;
+            case android.view.KeyEvent.KEYCODE_L: set("tool", T_LASSO); return true;
+            case android.view.KeyEvent.KEYCODE_U: set("tool", shapeVar); return true;
+            case android.view.KeyEvent.KEYCODE_LEFT_BRACKET: case android.view.KeyEvent.KEYCODE_COMMA: set("size", Math.max(1f, Math.min(size - 1, size / 1.12f))); return true;
+            case android.view.KeyEvent.KEYCODE_RIGHT_BRACKET: case android.view.KeyEvent.KEYCODE_PERIOD: set("size", Math.min(150f, Math.max(size + 1, size * 1.12f))); return true;
+            case android.view.KeyEvent.KEYCODE_PLUS: case android.view.KeyEvent.KEYCODE_EQUALS: if (editor != null) editor.zoomBy(1.25f); return true;
+            case android.view.KeyEvent.KEYCODE_MINUS: if (editor != null) editor.zoomBy(0.8f); return true;
+            case android.view.KeyEvent.KEYCODE_ENTER: case android.view.KeyEvent.KEYCODE_NUMPAD_ENTER:
+                if (tool == T_XFORM) commitXform(); else if (editor != null && editor.pv != null) editor.penFinish();
+                return true;
+            case android.view.KeyEvent.KEYCODE_FORWARD_DEL: case android.view.KeyEvent.KEYCODE_DEL:
+                if (tool == T_PEN && editor != null && editor.pv != null) editor.penDelNode();
+                else if (doc.hasSel) request(opj("selDel", "l", doc.cur));
+                return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
     private long lastHoverSent;
 
     private void forwardPen(MotionEvent e) {
@@ -1709,14 +1838,19 @@ public class DualDrawActivity extends Activity implements Link.Listener {
 
     private void save() {
         final DrawDoc.Snap snap = doc.snapshot();
-        new Thread(() -> {
+        Thread t = new Thread(() -> {
             String data = DrawDoc.toJson(snap).toString();
-            File tmp = new File(getFilesDir(), "dualdraw.json.tmp");
-            try (FileOutputStream out = new FileOutputStream(tmp)) { out.write(data.getBytes(StandardCharsets.UTF_8)); }
-            catch (Exception e) { return; }
-            //noinspection ResultOfMethodCallIgnored
-            tmp.renameTo(file());
-        }, "dualdraw-guardar").start();
+            synchronized (SID) {   // de a uno: dos guardados a la vez usarían el mismo archivo temporal
+                File tmp = new File(getFilesDir(), "dualdraw.json.tmp");
+                try (FileOutputStream out = new FileOutputStream(tmp)) { out.write(data.getBytes(StandardCharsets.UTF_8)); }
+                catch (Exception e) { return; }
+                // (File.renameTo no reemplaza un archivo que ya existe en Windows)
+                try { java.nio.file.Files.move(tmp.toPath(), file().toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING); }
+                catch (Exception ignored) { }
+            }
+        }, "dualdraw-guardar");
+        saver = t;
+        t.start();
     }
 
     /**
@@ -1767,14 +1901,24 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         return false;
     }
 
-    private void exportPng() {
+    /** Windows: dónde guardar lo elige la persona, con la ventana de Windows. */
+    private void saveAs(String mime, String ext, int code) {
+        startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(mime).putExtra(Intent.EXTRA_TITLE,
+                "DUAL-Draw " + new java.text.SimpleDateFormat("yyyy-MM-dd HH.mm", java.util.Locale.ROOT).format(new java.util.Date()) + ext), code);
+    }
+
+    private void exportPng() { if (desk) saveAs("image/png", ".png", 61); else exportPng(null); }
+
+    private void exportPng(Uri dest) {
         Toast.makeText(this, "Guardando…", Toast.LENGTH_SHORT).show();
         final Bitmap flat = doc.flatten();
         new Thread(() -> {
             String name = "DUAL-Draw " + new java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.ROOT).format(new java.util.Date()) + ".png";
             boolean ok = false;
             try {
-                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                if (dest != null) {
+                    try (OutputStream out = getContentResolver().openOutputStream(dest)) { ok = out != null && flat.compress(Bitmap.CompressFormat.PNG, 100, out); }
+                } else if (android.os.Build.VERSION.SDK_INT >= 29) {
                     ContentValues cv = new ContentValues();
                     cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
                     cv.put(MediaStore.MediaColumns.MIME_TYPE, "image/png");
@@ -1789,7 +1933,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
                 }
             } catch (Exception ignored) { }
             final boolean fok = ok;
-            h.post(() -> Toast.makeText(this, fok ? "Guardado en Imágenes › DUAL-Draw" : "No se pudo guardar la imagen", Toast.LENGTH_LONG).show());
+            h.post(() -> Toast.makeText(this, fok ? dest != null ? "PNG guardado" : "Guardado en Imágenes › DUAL-Draw" : "No se pudo guardar la imagen", Toast.LENGTH_LONG).show());
         }, "dualdraw-png").start();
     }
 
@@ -1822,7 +1966,9 @@ public class DualDrawActivity extends Activity implements Link.Listener {
     }
 
     /** Guarda con capas (.psd: lo abren Photoshop, Krita, GIMP, Photopea, Procreate…). */
-    private void exportPsd() {
+    private void exportPsd() { if (desk) saveAs("image/vnd.adobe.photoshop", ".psd", 62); else exportPsd(null); }
+
+    private void exportPsd(Uri dest) {
         if (doc.stroking) { Toast.makeText(this, "Termina el trazo y vuelve a intentar", Toast.LENGTH_SHORT).show(); return; }
         Toast.makeText(this, "Guardando con capas…", Toast.LENGTH_SHORT).show();
         final DrawDoc.Snap snap = doc.snapshot();
@@ -1833,7 +1979,9 @@ public class DualDrawActivity extends Activity implements Link.Listener {
             try {
                 DrawDoc copy = new DrawDoc();
                 copy.restore(snap);
-                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                if (dest != null) {
+                    try (OutputStream out = getContentResolver().openOutputStream(dest)) { if (out != null) { copy.writePsd(out); ok = true; } }
+                } else if (android.os.Build.VERSION.SDK_INT >= 29) {
                     ContentValues cv = new ContentValues();
                     cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
                     cv.put(MediaStore.MediaColumns.MIME_TYPE, "image/vnd.adobe.photoshop");
@@ -1849,7 +1997,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
                 copy.dispose();
             } catch (Throwable ignored) { }
             final boolean fok = ok;
-            h.post(() -> Toast.makeText(this, fok ? "Guardado con capas en " + where : "No se pudo guardar el PSD", Toast.LENGTH_LONG).show());
+            h.post(() -> Toast.makeText(this, fok ? dest != null ? "PSD guardado, con sus capas" : "Guardado con capas en " + where : "No se pudo guardar el PSD", Toast.LENGTH_LONG).show());
         }, "dualdraw-psd").start();
     }
 
@@ -1871,6 +2019,10 @@ public class DualDrawActivity extends Activity implements Link.Listener {
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if ((req == 61 || req == 62) && res == RESULT_OK && data != null && data.getData() != null) {
+            if (req == 61) exportPng(data.getData()); else exportPsd(data.getData());
+            return;
+        }
         if (req == 52 && res == RESULT_OK && data != null && data.getData() != null) { openPsd(data.getData()); return; }
         if (req != 51 || res != RESULT_OK || data == null || data.getData() == null) return;
         final Uri u = data.getData();
@@ -2068,6 +2220,11 @@ public class DualDrawActivity extends Activity implements Link.Listener {
             if (e.getActionMasked() == MotionEvent.ACTION_UP) cb.set(val);
             return true;
         }
+        /** Windows: la rueda del mouse sobre la perilla. */
+        public boolean onWheelTicks(float x, float y, float ticks, boolean shift, boolean ctrl) {
+            cb.set(Math.max(min, Math.min(max, val - ticks * (shift ? 10 : 2))));
+            return true;
+        }
     }
 
     /** Deslizador horizontal (opacidad de la capa). */
@@ -2226,6 +2383,8 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         Board(boolean edit) {
             super(DualDrawActivity.this);
             this.edit = edit;
+            if (desk) setPointerIcon(android.view.PointerIcon.getSystemIcon(DualDrawActivity.this,
+                    edit ? android.view.PointerIcon.TYPE_CROSSHAIR : android.view.PointerIcon.TYPE_HAND));
             framePaint.setStyle(Paint.Style.STROKE);
             framePaint.setStrokeWidth(2.5f * dp);
             framePaint.setColor(ORANGE);
@@ -2253,8 +2412,54 @@ public class DualDrawActivity extends Activity implements Link.Listener {
 
         @Override protected void onSizeChanged(int w, int hh, int ow, int oh) { if (w > 0 && hh > 0) { fit(); if (!edit) rebuildBlur(); } }
 
+        /** Windows: acercar o alejar con el teclado, alrededor del centro. */
+        void zoomBy(float k) {
+            float cx = ox + getWidth() / zoom / 2, cy = oy + getHeight() / zoom / 2;
+            zoom *= k;
+            ox = cx - getWidth() / zoom / 2; oy = cy - getHeight() / zoom / 2;
+            clamp();
+            sendView();
+            invalidate();
+        }
+
+        /** Navegador (Windows): un clic lleva el lienzo a esa parte de la obra. */
+        private void navigate(float sx, float sy) {
+            if (editor == null || editor == this || editor.zoom <= 0) return;
+            editor.ox = toX(sx) - editor.getWidth() / editor.zoom / 2;
+            editor.oy = toY(sy) - editor.getHeight() / editor.zoom / 2;
+            editor.clamp();
+            editor.sendView();
+            editor.invalidate();
+        }
+
+        /** Windows: al transformar, la rueda cambia el tamaño de la capa y Shift + rueda la gira (con Ctrl, zoom normal). */
+        public boolean onWheelTicks(float x, float y, float ticks, boolean shift, boolean ctrl) {
+            if (!edit) return true;
+            if (tool != T_XFORM || xf == null || ctrl) return false;
+            float cx = toX(x), cy = toY(y);
+            if (shift) xf.postRotate(ticks * 3 * (flip ? -1 : 1), cx, cy);
+            else { float k = (float) Math.pow(1.05, -ticks); xf.postScale(k, k, cx, cy); }
+            sendXf(true);
+            invalidate();
+            return true;
+        }
+
+        /** Mientras se dibuja: en el PC se repinta solo donde cayó el trazo (en el teléfono, la GPU repinta todo). */
+        private void strokeDamage() {
+            if (!desk) { invalidate(); if (viewer != null) viewer.invalidate(); return; }
+            android.graphics.Rect f = doc.fresh;
+            if (f.isEmpty()) return;
+            float l = dst.left + f.left * zoom, r = dst.left + f.right * zoom;
+            if (flip) { float t = getWidth() - l; l = getWidth() - r; r = t; }
+            damage(l, dst.top + f.top * zoom, r, dst.top + f.bottom * zoom);
+            f.setEmpty();
+        }
+        private void damage(float l, float t, float r, float b) {
+            invalidate((int) Math.floor(l) - 3, (int) Math.floor(t) - 3, (int) Math.ceil(r) + 3, (int) Math.ceil(b) + 3);
+        }
+
         void rebuildBlur() {
-            if (edit) return;
+            if (edit || desk) return;
             Bitmap s = Bitmap.createBitmap(doc.W / 10, doc.H / 10, Bitmap.Config.ARGB_8888);
             doc.draw(new Canvas(s), new RectF(0, 0, s.getWidth(), s.getHeight()));
             Glass.boxBlur(s, 3);
@@ -2403,6 +2608,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
 
         /** Lápiz conectado a este mismo teléfono: el circulito mientras flota. */
         @Override public boolean onHoverEvent(MotionEvent e) {
+            if (desk) { if (edit) ringAt(e.getX(), e.getY(), e.getActionMasked() != MotionEvent.ACTION_HOVER_EXIT); return true; }
             if (!edit || !isPen(e)) return super.onHoverEvent(e);
             penHover = e.getActionMasked() != MotionEvent.ACTION_HOVER_EXIT;
             penHx = e.getX(); penHy = e.getY();
@@ -2410,11 +2616,24 @@ public class DualDrawActivity extends Activity implements Link.Listener {
             return true;
         }
 
+        /** Mueve el circulito y repinta solo donde estaba y donde queda. */
+        private void ringAt(float x, float y, boolean on) {
+            float r = ringR() + 3 * dp;
+            if (penHover) damage(penHx - r, penHy - r, penHx + r, penHy + r);
+            penHover = on;
+            penHx = x; penHy = y;
+            if (on) damage(x - r, y - r, x + r, y + r);
+        }
+
+        private float ringR() {
+            if (tool == T_PEN || tool == T_FILL || tool == T_PICK || tool == T_WAND || desk && (tool == T_XFORM || tool == T_TEXT || tool == T_LASSO)) return 3 * dp;
+            return Math.max(2 * dp, DrawDoc.radiusFor(tool != T_DRAW ? DrawDoc.MARKER : brush, size, 1f) * zoom);
+        }
+
         private void drawPenRing(Canvas c) {
             if (!penHover) return;
             // del porte real de la punta: el mismo radio con que va a pintar (a presión máxima)
-            float r = Math.max(2 * dp, DrawDoc.radiusFor(tool != T_DRAW ? DrawDoc.MARKER : brush, size, 1f) * zoom);
-            if (tool == T_PEN || tool == T_FILL || tool == T_PICK || tool == T_WAND) r = 3 * dp;
+            float r = ringR();
             ring.setStyle(Paint.Style.STROKE);
             ring.setStrokeWidth(2.5f * dp);
             ring.setColor(0xAA000000);
@@ -2466,7 +2685,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
             // los 2 últimos puntos esperan un instante: al levantar el dedo rápido la pantalla suele reportar un
             // "rebote" que dibujaba una colita (como una J); si se dobla de golpe, se descarta
             hold.add(new float[]{x, y, p});
-            while (hold.size() > 2) emit(hold.remove(0));
+            while (hold.size() > (desk ? 0 : 2)) emit(hold.remove(0));   // (el mouse y la tableta no rebotan)
         }
 
         private final List<float[]> hold = new ArrayList<>();
@@ -3154,8 +3373,23 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
+            if (!desk) return boardTouch(e);
+            int a = e.getActionMasked();
+            if (!edit) { if (e.getPointerCount() == 1) navigate(e.getX(), e.getY()); return true; }
+            // la goma del lápiz de la tableta borra, sin tener que elegir el borrador
+            if (a == MotionEvent.ACTION_DOWN && tool == T_DRAW && e.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER && !DrawDoc.eraser(brush)) {
+                penSavedBrush = brush; brush = DrawDoc.ERASER;
+            }
+            boolean r = boardTouch(e);
+            if (e.getPointerCount() == 1) ringAt(e.getX(), e.getY(), true);
+            if ((a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) && penSavedBrush >= 0) { brush = penSavedBrush; penSavedBrush = -1; }
+            return r;
+        }
+
+        private boolean boardTouch(MotionEvent e) {
             if (!edit) return true;
-            if (tool == T_XFORM) return xformTouch(e);
+            // (en el PC, al transformar se puede mover la hoja con el botón derecho)
+            if (tool == T_XFORM && !(desk && (two || e.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN))) return xformTouch(e);
             if (tool == T_PEN && (penOff ? penTouchOff(e) : penTouch(e))) return true;
             if (tool == T_TEXT && textTouch(e)) return true;
             // la palma o el canto de la mano (toque muy ancho) no dibuja: suele ser el origen de toques "fantasma"
@@ -3181,7 +3415,8 @@ public class DualDrawActivity extends Activity implements Link.Listener {
                         aX = e.getX(); aY = e.getY(); aT = e.getEventTime();
                         aP = pressure(e, e.getX(), e.getY(), e.getEventTime());
                         removeCallbacks(armTimeout);
-                        postDelayed(armTimeout, 45);
+                        if (desk) startStroke();   // con mouse no hay toques "fantasma" ni pellizcos que esperar
+                        else postDelayed(armTimeout, 45);
                     } else if (tool == T_LINE || tool == T_RECT || tool == T_OVAL) {
                         shaping = true; sx0 = sx1 = x; sy0 = sy1 = y;
                     } else if (tool == T_LASSO) {
@@ -3241,8 +3476,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
                     lastX = e.getX(pi); lastY = e.getY(pi); lastT = e.getEventTime();
                     addPt(e.getX(pi), e.getY(pi), pr);
                     if (pend.size() > 600) flush(); else if (!pend.isEmpty()) postDelayed(flush, 40);
-                    invalidate();
-                    if (viewer != null) viewer.invalidate();
+                    strokeDamage();
                     return true;
                 case MotionEvent.ACTION_POINTER_UP:
                     // se levantó el dedo que dibuja y queda la mano apoyada: el trazo termina ahí

@@ -274,6 +274,8 @@ final class DrawDoc {
     private float lx, ly, lp, carry;
     private boolean hasLast;
     final Rect dirty = new Rect();
+    /** Lo pintado desde el último repintado (la pantalla lo vacía): el PC repinta solo esa zona. */
+    final Rect fresh = new Rect();
 
     private final Paint dab = new Paint(Paint.ANTI_ALIAS_FLAG), soft = new Paint(Paint.FILTER_BITMAP_FLAG), comp = new Paint(Paint.FILTER_BITMAP_FLAG);
     private static Bitmap softTip;
@@ -417,6 +419,7 @@ final class DrawDoc {
         }
         int ir = (int) Math.ceil(r) + 2;
         dirty.union((int) x - ir, (int) y - ir, (int) x + ir, (int) y + ir);
+        fresh.union((int) x - ir, (int) y - ir, (int) x + ir, (int) y + ir);
     }
 
     private float spacing(float p) {
@@ -439,6 +442,7 @@ final class DrawDoc {
         sType = type; sSize = size; sColor = color; sOpacity = opacity;
         buf.eraseColor(Color.TRANSPARENT);
         dirty.setEmpty();
+        fresh.setEmpty();
         if (direct(type)) {
             Bitmap lb = layers.get(sLayer).bmp;
             before = lb.copy(Bitmap.Config.ARGB_8888, false);
