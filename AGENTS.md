@@ -20,11 +20,14 @@ la elección del papel, acostados (el manifiesto dice `sensorLandscape`).
 La primera vez se elige el papel (`chooseRole`; mientras tanto `onResume`/`onPause` no tocan el dibujo, que aún no existe); se cambia en ☰ › Cambiar el papel.
 Si la app se cae, `catchCrashes` guarda `files/error.txt` y al abrirla de nuevo lo muestra con "Copiar".
 
+La app también corre en **Windows** (ver "Windows (PC)"): el mismo código, con otro armado de pantalla.
+
 ## Reglas que no se rompen
 
 1. **Paquete `cl.dualdraw`**: no cambiarlo. App aparte de ChronOS (`cl.mesadoble`) y de DUAL Motion (`cl.dualmotion`).
 2. **Java, sin AndroidX ni librerías externas.** `minSdk 28`, `targetSdk 34`.
-3. **Cada envío a `main` compila y publica** `DualDraw.apk` en Releases (`.github/workflows/build.yml`).
+3. **Cada envío a `main` compila y publica** `DualDraw.apk` y `DualDraw-Windows.zip` en Releases (`.github/workflows/build.yml`).
+   Un pull request compila los dos y prueba el de Windows, sin publicar.
    Antes de subir: `git fetch` + `rebase` sobre `main`. Cambios solo en `.md` no publican.
 4. La llave `app/debug.keystore` es fija (la misma de ChronOS y DUAL Motion).
 5. Textos para el usuario en español de Chile, cortos. Comentarios del código en español.
@@ -74,3 +77,22 @@ Si la app se cae, `catchCrashes` guarda `files/error.txt` y al abrirla de nuevo 
   rechazaba la mitad de los toques en el Poco). Abajo a la izquierda: zoom actual, versión y aviso "palma ignorada". Toque fantasma: < 45 ms sin moverse no deja punto. Colita final: `finishTail`.
 - Presión con dedo (`pressureAt`, cada punto del historial con su propia presión): mezcla velocidad y área de
   contacto, nunca baja de 0,35 (antes llegaba a 0 y el trazo se cortaba). Con lápiz activo, la presión real.
+
+## Windows (PC)
+
+Igual que DUAL Motion: **las mismas clases Java de la app**, compiladas para PC sobre una capa que imita a Android.
+
+- `desktop/src/android/**`, `org/json`: la parte de Android que usa la app, hecha con Swing y Java2D. Si el código compartido
+  usa algo nuevo de Android, hay que agregarlo aquí o el trabajo `windows` no compila. `graphics/Raster` mezcla imágenes
+  (multiplicar, trama…); `graphics/Canvas` lo usa para capas y dibujos; `drawable/VectorDrawable` lee los `ico_*.xml`.
+- `desktop/src/cl/dualdraw`: `DesktopMain` (ventana, avisos, abrir y guardar), `LinkService` y `Updater` de PC (reemplazan a los
+  de Android), `Tablet` (presión y goma por WinTab, sin bibliotecas), `Icon` (el .ico; si cambia el ícono de la app, cambiarlo también).
+- `./desktop/build.sh` → `desktop/build/jar/dualdraw.jar` (Java 21; para correrlo: `java --enable-preview -jar …`).
+  GitHub Actions lo empaqueta con `jpackage` (Java incluido).
+- `desktop/prueba/Prueba.java`: abre el programa real en Windows, dibuja, exporta, cierra y lo vuelve a abrir. Las fotos quedan
+  como `fotos-windows` en la ejecución.
+- En el código compartido, lo propio del PC va con `DualDrawActivity.desk` (en los teléfonos es `false`): `deskBoard` arma la
+  mesa (herramientas | lienzo | navegador, color y capas), `dispatchKeyEvent` los atajos, `onWheelTicks` la rueda,
+  `strokeDamage` repinta solo la zona del trazo (`DrawDoc.fresh`), `saveAs` guarda con la ventana de Windows.
+- Parte en `solo`; ☰ › Usar con un teléfono permite ser Principal o Extendido con la misma conexión de siempre.
+- Datos en `%APPDATA%\DUAL Draw`. Para probar: `-Ddd.role=view|edit|solo`, `-Ddd.phone=true` (pantalla de teléfono), `-Ddd.scale=1.5`.
