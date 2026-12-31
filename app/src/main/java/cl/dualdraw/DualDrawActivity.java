@@ -53,9 +53,13 @@ public class DualDrawActivity extends Activity implements Link.Listener {
     static DualDrawActivity live;
     static DrawDoc doc;   // uno por proceso
 
-    static final int ORANGE = 0xFFF57C1F, BG = 0xFF5F6369;   // fondo gris de trabajo
-    static final int GREEN = 0xFF2FA866, INK_DARK = 0xFF24342B;   // paneles blancos con verde
-    static final int WHITE_PANEL = 0xEBFFFFFF, ORANGE_PANEL = 0xF0F57C1F;
+    static final int ORANGE = 0xFFF57C1F, GREEN = 0xFF2FA866;   // naranjo: lo elegido (único color de acento)
+    // interfaz grafito y neutra, para que lo que resalte sea el dibujo
+    static final int BG = 0xFF26282C, WELL = 0xFF1C1D20;           // mesa de trabajo y hueco de la obra
+    static final int PANEL = 0xFF34373C, LINE = 0x1FFFFFFF;        // paneles y su borde fino
+    static final int INK = 0xFFE9EBEE, MUTED = 0xFFA3A8AF;         // texto e íconos; texto secundario
+    static final int KEY = 0x12FFFFFF, KEY_DOWN = 0x33FFFFFF;      // botón en reposo y apretado
+    static final int ON_INK = 0xFF1C1D20;                          // ícono o texto sobre naranjo
     static final int T_DRAW = 0, T_LINE = 1, T_RECT = 2, T_OVAL = 3, T_FILL = 4, T_PICK = 5, T_WAND = 6, T_LASSO = 7, T_XFORM = 8, T_PEN = 9, T_TEXT = 10;
 
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -286,10 +290,13 @@ public class DualDrawActivity extends Activity implements Link.Listener {
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setPadding(dp(18), dp(12), dp(18), dp(12));
-            card.setBackground(roundBg("view".equals(x[0]) ? ORANGE_PANEL : WHITE_PANEL, dp(16)));
+            card.setBackground(panelBg(16));
             TextView a = label(x[1], 18);
             TextView b = label(x[2], 13);
-            if ("view".equals(x[0])) { a.setTextColor(Color.WHITE); b.setTextColor(Color.WHITE); }
+            a.setCompoundDrawables(ico("view".equals(x[0]) ? R.drawable.ico_imagen : "edit".equals(x[0]) ? R.drawable.ico_lapiz : R.drawable.ico_telefono, 20, ORANGE), null, null, null);
+            a.setCompoundDrawablePadding(dp(10));
+            b.setTextColor(MUTED);
+            b.setPadding(dp(30), dp(2), 0, 0);
             card.addView(a);
             card.addView(b);
             card.setOnClickListener(v -> { prefs.edit().putString("role", x[0]).apply(); recreate(); });
@@ -305,15 +312,15 @@ public class DualDrawActivity extends Activity implements Link.Listener {
     /** ☰: conexión, actualizar, cambiar de papel, cerrar. */
     private void appMenu() {
         new Ui.Sheet(this).title("DUAL Draw").message("Este teléfono: " + roleName() + (linked() ? (online() ? " · conectado" : " · buscando al otro teléfono") : ""))
-                .option(Ui.WIFI, "Conexión", "IP de este teléfono y conectar a mano", this::connectionDialog)
-                .option(Ui.GEAR, "Buscar actualización", "Actualiza los dos teléfonos juntos", () -> Updater.check(this))
-                .option(Ui.AUTO, "Cambiar el papel de este teléfono", "Principal, Extendido o un solo teléfono", () -> {
+                .option(R.drawable.ico_wifi, "Conexión", "IP de este teléfono y conectar a mano", this::connectionDialog)
+                .option(R.drawable.ico_actualizar, "Buscar actualización", "Actualiza los dos teléfonos juntos", () -> Updater.check(this))
+                .option(R.drawable.ico_telefono, "Cambiar el papel de este teléfono", "Principal, Extendido o un solo teléfono", () -> {
                     prefs.edit().remove("role").apply();
                     LinkService.stop(this);
                     closing = true;
                     recreate();
                 })
-                .option(Ui.CROSS, "Cerrar DUAL Draw", "En los dos teléfonos", this::closeBoth)
+                .option(R.drawable.ico_cerrar, "Cerrar DUAL Draw", "En los dos teléfonos", this::closeBoth)
                 .button("Volver", false, null).show();
     }
 
@@ -347,9 +354,9 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         for (int i = 0; i < sz.length; i++) {
             final int w = sz[i][0], hh = sz[i][1];
             int layersFit = Math.max(3, Math.min(10, (int) (100L * 1024 * 1024 / ((long) w * hh * 4))));
-            sh.option(Ui.IMAGE, nm[i], w + " × " + hh + " px · hasta " + layersFit + " capas", () -> request(opj("new", "w", w, "h", hh)));
+            sh.option(R.drawable.ico_imagen, nm[i], w + " × " + hh + " px · hasta " + layersFit + " capas", () -> request(opj("new", "w", w, "h", hh)));
         }
-        sh.option(Ui.GEAR, "Personalizado", "Ancho y alto a elección (hasta " + DrawDoc.MAX_SIDE + " px por lado)", this::askCustomSize);
+        sh.option(R.drawable.ico_ajustes, "Personalizado", "Ancho y alto a elección (hasta " + DrawDoc.MAX_SIDE + " px por lado)", this::askCustomSize);
         sh.button("Cancelar", false, null).show();
     }
 
@@ -364,7 +371,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         Runnable show = () -> {
             lab[0].setText("Ancho  " + v[0] + " px");
             lab[1].setText("Alto  " + v[1] + " px");
-            sq.setText(square[0] ? "■ Cuadrado (alto = ancho)" : "□ Cuadrado (alto = ancho)");
+            sq.setText("Cuadrado (alto = ancho): " + (square[0] ? "sí" : "no"));
         };
         for (int k = 0; k < 2; k++) {
             final int kk = k;
@@ -407,9 +414,9 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         b.setText(t);
         b.setTextSize(13);
         b.setGravity(Gravity.CENTER);
-        b.setTextColor(0xFF1B1B1B);
+        b.setTextColor(INK);
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-        g.setColor(0xFFE8E2DA);
+        g.setColor(KEY);
         g.setCornerRadius(dp(12));
         b.setBackground(g);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(46), dp(38));
@@ -458,7 +465,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         TextView v = new TextView(this);
         v.setText(t);
         v.setTextSize(sp);
-        v.setTextColor(INK_DARK);
+        v.setTextColor(INK);
         v.setTypeface(font());
         return v;
     }
@@ -479,7 +486,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         Board blurSrc = fixed ? null : viewer;   // fijos: no están sobre la obra, no la difuminan
 
         // barra de arriba: título y archivo (en un solo teléfono se desliza de lado: no cabe a lo ancho)
-        Glass2 top = new Glass2(null, WHITE_PANEL);
+        Glass2 top = new Glass2(null, PANEL);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(dp(14), dp(4), dp(6), dp(4));
@@ -487,21 +494,22 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         t.setTextColor(ORANGE);
         top.addView(t);
         sizeLabel = label("", 12);
+        sizeLabel.setTextColor(MUTED);
         sizeLabel.setPadding(dp(8), 0, dp(4), 0);
         top.addView(sizeLabel);
-        if (!fixed) top.addView(pill("◫ Paneles", v -> { soloPanel = (soloPanel + 1) % 3; applyPanels(); }));
-        top.addView(pill("☰", v -> appMenu()));
-        top.addView(pill("Nuevo", v -> new Ui.Sheet(this).title("¿Empezar un dibujo nuevo?").message("Se borra el dibujo actual (guarda antes un PNG si lo quieres).")
+        if (!fixed) top.addView(pill(R.drawable.ico_paneles, "Paneles", v -> { soloPanel = (soloPanel + 1) % 3; applyPanels(); }));
+        top.addView(pill(R.drawable.ico_menu, "", v -> appMenu()));
+        top.addView(pill(R.drawable.ico_nuevo, "Nuevo", v -> new Ui.Sheet(this).title("¿Empezar un dibujo nuevo?").message("Se borra el dibujo actual (guarda antes un PNG si lo quieres).")
                 .button("Cancelar", false, null).button("Nuevo", true, this::askSize).show()));
-        top.addView(pill("Guardar PNG", v -> exportPng()));
-        top.addView(pill("Guardar PSD", v -> exportPsd()));
-        top.addView(pill("Abrir PSD", v -> new Ui.Sheet(this).title("¿Abrir un PSD?").message("Reemplaza el dibujo actual (guárdalo antes si lo quieres).")
+        top.addView(pill(R.drawable.ico_guardar, "PNG", v -> exportPng()));
+        top.addView(pill(R.drawable.ico_guardar, "PSD", v -> exportPsd()));
+        top.addView(pill(R.drawable.ico_abrir, "Abrir PSD", v -> new Ui.Sheet(this).title("¿Abrir un PSD?").message("Reemplaza el dibujo actual (guárdalo antes si lo quieres).")
                 .button("Cancelar", false, null).button("Elegir archivo", true, () -> {
                     try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
                             .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/vnd.adobe.photoshop", "application/x-photoshop", "image/psd", "application/octet-stream"}), 52); }
                     catch (Exception e) { Toast.makeText(this, "No hay explorador de archivos", Toast.LENGTH_SHORT).show(); }
                 }).show()));
-        top.addView(pill("✕", v -> closeBoth()));
+        top.addView(pill(R.drawable.ico_cerrar, "", v -> closeBoth()));
         if (!fixed) {
             android.widget.HorizontalScrollView bar = new android.widget.HorizontalScrollView(this);
             bar.setHorizontalScrollBarEnabled(false);
@@ -514,7 +522,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         }
 
         // izquierda: color
-        leftPanel = new Glass2(blurSrc, WHITE_PANEL);
+        leftPanel = new Glass2(blurSrc, PANEL);
         leftPanel.setPadding(dp(12), dp(10), dp(12), dp(12));
         leftPanel.addView(label("Color", 14));
         wheel = new ColorWheel(this, color);
@@ -524,7 +532,9 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         wl.topMargin = dp(6);
         leftPanel.addView(wheel, wl);
         leftPanel.addView(palette());
-        leftPanel.addView(label("Recientes", 11));
+        TextView rl0 = label("Recientes", 11);
+        rl0.setTextColor(MUTED);
+        leftPanel.addView(rl0);
         recentRow = new LinearLayout(this);
         leftPanel.addView(recentRow, new LinearLayout.LayoutParams(-1, dp(26)));
         FrameLayout.LayoutParams ll = new FrameLayout.LayoutParams(dp(214), -2, Gravity.START | Gravity.TOP);
@@ -545,7 +555,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         if (!fixed) leftPanel.applySaved();
 
         // derecha: capas
-        rightPanel = new Glass2(blurSrc, WHITE_PANEL);
+        rightPanel = new Glass2(blurSrc, PANEL);
         rightPanel.setPadding(dp(10), dp(10), dp(10), dp(10));
         rightPanel.addView(label("Capas", 14));
         layerList = new LinearLayout(this);
@@ -567,21 +577,25 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         rightPanel.addView(layerScroll, fixed ? new LinearLayout.LayoutParams(-1, 0, 1) : new LinearLayout.LayoutParams(-1, -2));
         LinearLayout op = new LinearLayout(this);
         op.setGravity(Gravity.CENTER_VERTICAL);
-        op.addView(label("Opac.", 11));
+        TextView ol = label("Opac.", 11);
+        ol.setTextColor(MUTED);
+        op.addView(ol);
         layerOpac = new Slider(v -> request(opj("layer", "a", "opac", "i", doc.cur, "v", (double) v)));
         op.addView(layerOpac, new LinearLayout.LayoutParams(0, dp(28), 1));
         rightPanel.addView(op);
         blendBtn = pill("Mezcla: Normal", v -> request(opj("layer", "a", "blend", "i", doc.cur, "v", (doc.layers.get(doc.cur).blend + 1) % DrawDoc.BLEND_NAMES.length)));
         rightPanel.addView(blendBtn, new LinearLayout.LayoutParams(-1, dp(30)));
-        String[][] acts = {{"▤", "Nueva"}, {"⧉", "Duplicar"}, {"⤓", "Combinar"}, {"↔", "Voltear"}, {"▲", "Subir"}, {"▼", "Bajar"}, {"＋", "Importar"}, {"⌫", "Vaciar"}};
+        String[] acts = {"Nueva", "Duplicar", "Combinar", "Voltear", "Subir", "Bajar", "Importar", "Vaciar"};
+        int[] actIcons = {R.drawable.ico_capa_nueva, R.drawable.ico_duplicar, R.drawable.ico_combinar, R.drawable.ico_voltear,
+                R.drawable.ico_subir, R.drawable.ico_bajar, R.drawable.ico_importar, R.drawable.ico_vaciar};
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
         for (int r = 0; r < 2; r++) {
             LinearLayout row = new LinearLayout(this);
             for (int c = 0; c < 4; c++) {
-                final String[] a = acts[r * 4 + c];
-                Tool b = new Tool(a[0], a[1], false);
-                b.setOnClickListener(v -> layerAction(a[1]));
+                final String a = acts[r * 4 + c];
+                Tool b = new Tool(actIcons[r * 4 + c], a);
+                b.setOnClickListener(v -> layerAction(a));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(42), 1);
                 lp.setMargins(dp(2), dp(2), dp(2), dp(2));
                 row.addView(b, lp);
@@ -623,7 +637,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         bar.setHorizontalScrollBarEnabled(false);
         bar.addView(top, new FrameLayout.LayoutParams(-2, dp(46)));
         center.addView(bar, new LinearLayout.LayoutParams(-1, dp(46)));
-        obra.setBackground(roundBg(0xFF4A4E54, dp(14)));
+        obra.setBackground(roundBg(WELL, dp(14)));
         obra.setClipToOutline(true);
         LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-1, 0, 1);
         olp.topMargin = dp(8);
@@ -640,6 +654,21 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         g.setColor(color);
         g.setCornerRadius(r);
         return g;
+    }
+
+    /** Fondo de panel: grafito con un borde fino. */
+    private android.graphics.drawable.GradientDrawable panelBg(float radiusDp) {
+        android.graphics.drawable.GradientDrawable g = roundBg(PANEL, dp(radiusDp));
+        g.setStroke(dp(1), LINE);
+        return g;
+    }
+
+    /** Ícono de línea (res/drawable/ico_*) del tamaño y color pedidos. */
+    private android.graphics.drawable.Drawable ico(int res, float sizeDp, int tint) {
+        android.graphics.drawable.Drawable d = getDrawable(res).mutate();
+        d.setTint(tint);
+        d.setBounds(0, 0, dp(sizeDp), dp(sizeDp));
+        return d;
     }
 
     /** Alto de la barra de archivo en un solo teléfono (la obra y los paneles van debajo). */
@@ -689,22 +718,31 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
         g.setShape(android.graphics.drawable.GradientDrawable.OVAL);
         g.setColor(col);
-        g.setStroke(dp(1), 0x33000000);
+        g.setStroke(dp(1), 0x33FFFFFF);
         v.setBackground(g);
         return v;
+    }
+
+    /** Botón con ícono y texto (con texto vacío queda solo el ícono). */
+    private TextView pill(int icon, String t, View.OnClickListener l) {
+        TextView b = pill(t, l);
+        b.setCompoundDrawables(ico(icon, 17, INK), null, null, null);
+        if (!t.isEmpty()) b.setCompoundDrawablePadding(dp(6));
+        b.setPadding(dp(t.isEmpty() ? 9 : 10), 0, dp(t.isEmpty() ? 9 : 12), 0);
+        return b;
     }
 
     private TextView pill(String t, View.OnClickListener l) {
         TextView b = new TextView(this);
         b.setText(t);
+        b.setTypeface(font());
         b.setTextSize(13);
-        b.setTextColor(INK_DARK);
+        b.setTextColor(INK);
         b.setGravity(Gravity.CENTER);
         b.setPadding(dp(12), 0, dp(12), 0);
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-        g.setColor(0x1F2FA866);
-        g.setStroke(dp(1), 0x662FA866);
-        g.setCornerRadius(dp(16));
+        g.setColor(KEY);
+        g.setCornerRadius(dp(10));
         b.setBackground(g);
         b.setOnClickListener(l);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(34));
@@ -739,22 +777,28 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         // herramientas: grilla de 2 o 3 columnas que se desliza; se eligen con "Editar" y el panel cambia de tamaño
         // manteniendo presionado su borde o su título
         toolCell = cell;
-        Glass2 left = new Glass2(null, WHITE_PANEL);
+        Glass2 left = new Glass2(null, PANEL);
         toolPanel = left;
         left.setPadding(dp(6), dp(6), dp(6), dp(6));
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView ht = label("Herram.", 11);
+        TextView ht = label("Herramientas", 11);
+        ht.setTextColor(MUTED);
+        ht.setSingleLine(true);
+        ht.setPadding(dp(4), 0, 0, 0);
         head.addView(ht, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView edit = label("✎", 15);
-        edit.setPadding(dp(8), dp(2), dp(6), dp(2));
+        // elegir herramientas: ícono de ajustes (un lápiz aquí se confundía con la herramienta Lápiz)
+        android.widget.ImageView edit = new android.widget.ImageView(this);
+        edit.setImageDrawable(ico(R.drawable.ico_ajustes, 16, MUTED));
+        edit.setContentDescription("Elegir herramientas");
+        edit.setPadding(dp(8), dp(4), dp(6), dp(4));
         edit.setOnClickListener(v -> editTools());
-        if (!compact) head.addView(edit);
+        if (!compact) head.addView(edit, new LinearLayout.LayoutParams(dp(32), dp(26)));
         if (compact) {
-            // tira: ✎ y las herramientas en dos filas que se deslizan de lado
+            // tira: ajustes y las herramientas en dos filas que se deslizan de lado
             left.setOrientation(LinearLayout.HORIZONTAL);
             left.setGravity(Gravity.CENTER_VERTICAL);
-            left.addView(edit);
+            left.addView(edit, new LinearLayout.LayoutParams(dp(34), dp(40)));
             android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
             hs.setHorizontalScrollBarEnabled(false);
             hs.setFadingEdgeLength(dp(18));
@@ -793,11 +837,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         selBar = new LinearLayout(this);
         selBar.setGravity(Gravity.CENTER_VERTICAL);
         selBar.setPadding(dp(6), dp(2), dp(6), dp(2));
-        android.graphics.drawable.GradientDrawable sg = new android.graphics.drawable.GradientDrawable();
-        sg.setColor(0xF2FFFFFF);
-        sg.setStroke(dp(1), 0x402FA866);
-        sg.setCornerRadius(dp(18));
-        selBar.setBackground(sg);
+        selBar.setBackground(panelBg(14));
         selBar.setElevation(dp(10));
         selBar.addView(pill("Borrar selección", v -> {
             if (!doc.hasSel) { Toast.makeText(this, "Primero selecciona con la varita o el lazo", Toast.LENGTH_SHORT).show(); return; }
@@ -805,10 +845,10 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         }));
         selBar.addView(pill("Invertir", v -> request(opj("selInv"))));
         selBar.addView(pill("Quitar", v -> request(opj("selClear"))));
-        selBar.addView(pill("−", v -> setTol(selTol - 8)));
+        selBar.addView(pill(R.drawable.ico_menos, "", v -> setTol(selTol - 8)));
         tolLabel = label("", 12);
         selBar.addView(tolLabel);
-        selBar.addView(pill("+", v -> setTol(selTol + 8)));
+        selBar.addView(pill(R.drawable.ico_mas, "", v -> setTol(selTol + 8)));
         FrameLayout.LayoutParams sbl = new FrameLayout.LayoutParams(-2, dp(42), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         sbl.topMargin = dp(6);
         boardBox.addView(scrollBar(selBar), sbl);
@@ -816,40 +856,36 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         xfBar = new LinearLayout(this);
         xfBar.setGravity(Gravity.CENTER_VERTICAL);
         xfBar.setPadding(dp(6), dp(2), dp(6), dp(2));
-        android.graphics.drawable.GradientDrawable xg = new android.graphics.drawable.GradientDrawable();
-        xg.setColor(0xF2FFFFFF);
-        xg.setStroke(dp(1), 0x402FA866);
-        xg.setCornerRadius(dp(18));
-        xfBar.setBackground(xg);
+        xfBar.setBackground(panelBg(14));
         xfBar.setElevation(dp(10));
         xfBar.addView(label("Transformar: 1 dedo mueve · 2 dedos escalan y giran", 12));
-        xfBar.addView(pill("✓ Aplicar", v -> commitXform()));
-        xfBar.addView(pill("↺", v -> { if (xf != null) { xf.reset(); sendXf(true); editor.invalidate(); } }));
-        xfBar.addView(pill("✕", v -> cancelXform()));
+        xfBar.addView(pill(R.drawable.ico_listo, "Aplicar", v -> commitXform()));
+        xfBar.addView(pill(R.drawable.ico_restablecer, "", v -> { if (xf != null) { xf.reset(); sendXf(true); editor.invalidate(); } }));
+        xfBar.addView(pill(R.drawable.ico_cerrar, "", v -> cancelXform()));
         boardBox.addView(scrollBar(xfBar), new FrameLayout.LayoutParams(sbl));
         // pluma (como FreeHand): toca = punto recto · mantén y arrastra = curva · toca el primer punto = cerrar
         penBar = floatBar();
         penHint = label("", 11);
         penBar.addView(penHint);
-        penBar.addView(pill("✓ Terminar", v -> editor.penFinish()));
+        penBar.addView(pill(R.drawable.ico_listo, "Terminar", v -> editor.penFinish()));
         penStrokeL = pill("", v -> editor.penEdit(sh -> sh.strokeOn = !sh.strokeOn));
         penBar.addView(penStrokeL);
         penFillL = pill("", v -> editor.penEdit(sh -> { sh.fillOn = !sh.fillOn; if (sh.fillOn && !sh.closed) Toast.makeText(this, "El relleno se ve al cerrar la forma", Toast.LENGTH_SHORT).show(); }));
         penBar.addView(penFillL);
-        penBar.addView(pill("🎨→Contorno", v -> editor.penEdit(sh -> { sh.stroke = color; sh.width = size; sh.strokeOn = true; })));
-        penBar.addView(pill("🎨→Relleno", v -> editor.penEdit(sh -> { sh.fill = color; sh.fillOn = true; })));
-        penBar.addView(pill("◠ Curvar punto", v -> editor.penSmooth()));
+        penBar.addView(pill(R.drawable.ico_paleta, "Al contorno", v -> editor.penEdit(sh -> { sh.stroke = color; sh.width = size; sh.strokeOn = true; })));
+        penBar.addView(pill(R.drawable.ico_paleta, "Al relleno", v -> editor.penEdit(sh -> { sh.fill = color; sh.fillOn = true; })));
+        penBar.addView(pill(R.drawable.ico_curva, "Curvar punto", v -> editor.penSmooth()));
         penBar.addView(pill("Borrar punto", v -> editor.penDelNode()));
         penBar.addView(pill("Borrar forma", v -> editor.penDelShape()));
         boardBox.addView(scrollBar(penBar), new FrameLayout.LayoutParams(sbl));
         // vector distanciado: perilla de dirección y perilla de distancia del circulito
-        Glass2 op = new Glass2(null, WHITE_PANEL);
+        Glass2 op = new Glass2(null, PANEL);
         op.setOrientation(LinearLayout.HORIZONTAL);
         op.setGravity(Gravity.CENTER_VERTICAL);
         op.setPadding(dp(8), dp(6), dp(8), dp(4));
         DirDial dial = new DirDial();
         op.addView(dial, new LinearLayout.LayoutParams(dp(92), dp(112)));
-        Knob dk = new Knob(this, 3, 40, offMm).label("Distancia").suffix(" mm").colors(INK_DARK, 0x22000000, Color.WHITE);
+        Knob dk = new Knob(this, 3, 40, offMm).label("Distancia").suffix(" mm").colors(INK, 0x26FFFFFF, 0xFF44484F);
         dk.setChange((v, done) -> { offMm = v; if (done) prefs.edit().putInt("dwOffMm", v).apply(); });
         op.addView(dk, new LinearLayout.LayoutParams(dp(92), dp(112)));
         offPanel = op;
@@ -858,14 +894,14 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         boardBox.addView(op, opl);
         // balde
         fillBar = floatBar();
-        fillBar.addView(pill("−", v -> setFill(fillTol - 8, fillGap, fillAll)));
+        fillBar.addView(pill(R.drawable.ico_menos, "", v -> setFill(fillTol - 8, fillGap, fillAll)));
         fillTolL = label("", 12);
         fillBar.addView(fillTolL);
-        fillBar.addView(pill("+", v -> setFill(fillTol + 8, fillGap, fillAll)));
-        fillBar.addView(pill("−", v -> setFill(fillTol, fillGap - 1, fillAll)));
+        fillBar.addView(pill(R.drawable.ico_mas, "", v -> setFill(fillTol + 8, fillGap, fillAll)));
+        fillBar.addView(pill(R.drawable.ico_menos, "", v -> setFill(fillTol, fillGap - 1, fillAll)));
         fillGapL = label("", 12);
         fillBar.addView(fillGapL);
-        fillBar.addView(pill("+", v -> setFill(fillTol, fillGap + 1, fillAll)));
+        fillBar.addView(pill(R.drawable.ico_mas, "", v -> setFill(fillTol, fillGap + 1, fillAll)));
         fillAllL = pill("", v -> setFill(fillTol, fillGap, !fillAll));
         fillBar.addView(fillAllL);
         boardBox.addView(scrollBar(fillBar), new FrameLayout.LayoutParams(sbl));
@@ -873,12 +909,12 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         el.setMargins(dp(6), 0, dp(6), 0);
         row.addView(boardBox, el);
 
-        Glass2 right = new Glass2(null, ORANGE_PANEL);
+        Glass2 right = new Glass2(null, PANEL);
         right.setPadding(dp(5), dp(6), dp(5), dp(6));
         right.setGravity(Gravity.CENTER_HORIZONTAL);
         LinearLayout faders = new LinearLayout(this);
-        sizeF = new Fader("●", 1, 150, v -> set("size", v));
-        opacF = new Fader("◐", 5, 100, v -> set("opacity", v / 100f));
+        sizeF = new Fader(R.drawable.ico_tamano, 1, 150, v -> set("size", v));
+        opacF = new Fader(R.drawable.ico_opacidad, 5, 100, v -> set("opacity", v / 100f));
         LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(dp(compact ? 30 : 34), -1);
         fl.setMargins(dp(2), 0, dp(2), 0);
         faders.addView(sizeF, fl);
@@ -889,17 +925,15 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(dp(compact ? 32 : 40), dp(compact ? 32 : 40));
         sl.topMargin = dp(8);
         right.addView(swatch, sl);
-        Tool un = new Tool("↶", "Deshacer", false), re = new Tool("↷", "Rehacer", false);
+        Tool un = new Tool(R.drawable.ico_deshacer, "Deshacer"), re = new Tool(R.drawable.ico_rehacer, "Rehacer");
         un.setOnClickListener(v -> request(opj("undo")));
         re.setOnClickListener(v -> request(opj("redo")));
-        un.orange = re.orange = true;
         LinearLayout.LayoutParams ul = new LinearLayout.LayoutParams(dp(compact ? 60 : 68), dp(cell));
         ul.topMargin = dp(6);
         right.addView(un, ul);
         right.addView(re, new LinearLayout.LayoutParams(ul));
         if ("edit".equals(mode)) {
-            Tool x = new Tool("☰", "Menú", false);   // conexión, actualizar, papel, cerrar
-            x.orange = true;
+            Tool x = new Tool(R.drawable.ico_menu, "Menú");   // conexión, actualizar, papel, cerrar
             x.setOnClickListener(v -> appMenu());
             right.addView(x, new LinearLayout.LayoutParams(ul));
         }
@@ -911,21 +945,45 @@ public class DualDrawActivity extends Activity implements Link.Listener {
 
     // ---------------- panel de herramientas ----------------
 
-    /** Todas las herramientas: {id, símbolo, nombre}. "Editar" elige cuáles se ven en el panel. */
-    private static final String[][] CATALOG = {
-            {"b" + DrawDoc.PENCIL, "✎", "Lápiz"}, {"b" + DrawDoc.INK, "✒", "Tinta"}, {"b" + DrawDoc.VALUE, "✐", "Valor"},
-            {"b" + DrawDoc.MARKER, "▮", "Rotulador"}, {"b" + DrawDoc.BRUSH, "🖌", "Pincel"}, {"b" + DrawDoc.MIX, "◐", "Mezcla"},
-            {"b" + DrawDoc.SMUDGE, "☝", "Difuminar"}, {"b" + DrawDoc.AIR, "☁", "Aerógrafo"}, {"b" + DrawDoc.CHALK, "▒", "Tiza"},
-            {"b" + DrawDoc.CALLI, "∕", "Caligrafía"}, {"b" + DrawDoc.ERASER, "⌫", "Borrador"}, {"b" + DrawDoc.SOFT_ERASER, "◌", "Borr. suave"},
-            {"shape", "▭", "Formas (mantén para elegir)"}, {"pen", "✑", "Pluma (mantén para elegir)"}, {"text", "T", "Texto"}, {"fill", "◧", "Balde"},
-            {"pick", "⊙", "Gotero"}, {"wand", "✦", "Varita"}, {"lasso", "➰", "Lazo"}, {"xform", "⤧", "Transformar"},
-            {"import", "＋", "Importar imagen"}, {"sym", "⇹", "Simetría"}, {"steady", "〰", "Trazo estable"}, {"fit", "⤢", "Ver todo"},
-            {"flip", "⇋", "Voltear vista"}};
+    /** Una herramienta del panel: id, ícono (res/drawable/ico_*) y nombre. */
+    private static final class Kind {
+        final String id, name;
+        final int icon;
+        Kind(String id, int icon, String name) { this.id = id; this.icon = icon; this.name = name; }
+    }
+
+    /** Todas las herramientas. "Herramientas del panel" (ícono de ajustes) elige cuáles se ven. */
+    private static final Kind[] CATALOG = {
+            new Kind("b" + DrawDoc.PENCIL, R.drawable.ico_lapiz, "Lápiz"),
+            new Kind("b" + DrawDoc.INK, R.drawable.ico_tinta, "Tinta"),
+            new Kind("b" + DrawDoc.VALUE, R.drawable.ico_valor, "Valor"),
+            new Kind("b" + DrawDoc.MARKER, R.drawable.ico_rotulador, "Rotulador"),
+            new Kind("b" + DrawDoc.BRUSH, R.drawable.ico_pincel, "Pincel"),
+            new Kind("b" + DrawDoc.MIX, R.drawable.ico_mezcla, "Mezcla"),
+            new Kind("b" + DrawDoc.SMUDGE, R.drawable.ico_difuminar, "Difuminar"),
+            new Kind("b" + DrawDoc.AIR, R.drawable.ico_aerografo, "Aerógrafo"),
+            new Kind("b" + DrawDoc.CHALK, R.drawable.ico_tiza, "Tiza"),
+            new Kind("b" + DrawDoc.CALLI, R.drawable.ico_caligrafia, "Caligrafía"),
+            new Kind("b" + DrawDoc.ERASER, R.drawable.ico_borrador, "Borrador"),
+            new Kind("b" + DrawDoc.SOFT_ERASER, R.drawable.ico_borrador_suave, "Borrador suave"),
+            new Kind("shape", R.drawable.ico_linea, "Formas (mantén para elegir)"),
+            new Kind("pen", R.drawable.ico_pluma, "Pluma (mantén para elegir)"),
+            new Kind("text", R.drawable.ico_texto, "Texto"),
+            new Kind("fill", R.drawable.ico_balde, "Balde"),
+            new Kind("pick", R.drawable.ico_gotero, "Gotero"),
+            new Kind("wand", R.drawable.ico_varita, "Varita"),
+            new Kind("lasso", R.drawable.ico_lazo, "Lazo"),
+            new Kind("xform", R.drawable.ico_transformar, "Transformar"),
+            new Kind("import", R.drawable.ico_importar, "Importar imagen"),
+            new Kind("sym", R.drawable.ico_simetria, "Simetría"),
+            new Kind("steady", R.drawable.ico_estable, "Trazo estable"),
+            new Kind("fit", R.drawable.ico_ver_todo, "Ver todo"),
+            new Kind("flip", R.drawable.ico_voltear, "Voltear vista")};
 
     private java.util.Set<String> shownTools() {
         String saved = prefs.getString("dwTools", "");
         java.util.Set<String> s = new java.util.LinkedHashSet<>();
-        if (saved.isEmpty()) { for (String[] t : CATALOG) s.add(t[0]); return s; }
+        if (saved.isEmpty()) { for (Kind t : CATALOG) s.add(t.id); return s; }
         java.util.Collections.addAll(s, saved.split(","));
         return s;
     }
@@ -935,7 +993,8 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         return widthPx > 0 && widthPx - dp(12) < one * 3 - dp(6) ? 2 : 3;
     }
 
-    private static String shapeGlyph(int t) { return t == T_RECT ? "▭" : t == T_OVAL ? "◯" : "╱"; }
+    private static int shapeIcon(int t) { return t == T_RECT ? R.drawable.ico_rectangulo : t == T_OVAL ? R.drawable.ico_ovalo : R.drawable.ico_linea; }
+    private int penIcon() { return penOff ? R.drawable.ico_distanciado : R.drawable.ico_pluma; }
 
     /** Arma la grilla con las herramientas elegidas (2 o 3 columnas; lo que no cabe se ve deslizando). */
     private void fillTools() {
@@ -948,14 +1007,11 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         toolBtns.clear();
         symBtn = steadyBtn = flipBtn = shapeBtn = penBtn = null;
         java.util.Set<String> on = shownTools();
-        List<String[]> items = new ArrayList<>();
-        for (String[] t : CATALOG) if (on.contains(t[0])) items.add(t);
-        String[][] arr = items.toArray(new String[0][]);
-        String[][] shown = new String[arr.length][];   // la grilla recibe {símbolo, nombre}; el id queda aparte
-        for (int i = 0; i < arr.length; i++) shown[i] = new String[]{arr[i][1], arr[i][2]};
+        List<Kind> shown = new ArrayList<>();
+        for (Kind t : CATALOG) if (on.contains(t.id)) shown.add(t);
         toolScroll.removeAllViews();
-        int cols = solo() ? Math.max(1, (shown.length + 1) / 2) : toolCols;   // en un solo teléfono: dos filas de lado
-        toolScroll.addView(grid(shown, toolCell, cols, (i, b) -> wireTool(arr[i][0], b)));
+        int cols = solo() ? Math.max(1, (shown.size() + 1) / 2) : toolCols;   // en un solo teléfono: dos filas de lado
+        toolScroll.addView(grid(shown, toolCell, cols));
         refreshTools();
     }
 
@@ -968,23 +1024,23 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         }
         switch (id) {
             case "shape":   // formas agrupadas: tocar usa la elegida; mantener elige otra
-                shapeBtn = b; b.glyph = shapeGlyph(shapeVar); b.tag = shapeVar; toolBtns.add(b);
+                shapeBtn = b; b.icon(shapeIcon(shapeVar)); b.tag = shapeVar; toolBtns.add(b);
                 b.setOnClickListener(v -> set("tool", tool == shapeVar ? T_DRAW : shapeVar));
                 b.setOnLongClickListener(v -> {
                     new Ui.Sheet(this).title("Formas")
-                            .option(0, "╱  Línea", null, () -> pickShape(T_LINE))
-                            .option(0, "▭  Rectángulo", null, () -> pickShape(T_RECT))
-                            .option(0, "◯  Óvalo", null, () -> pickShape(T_OVAL)).show();
+                            .option(R.drawable.ico_linea, "Línea", null, () -> pickShape(T_LINE))
+                            .option(R.drawable.ico_rectangulo, "Rectángulo", null, () -> pickShape(T_RECT))
+                            .option(R.drawable.ico_ovalo, "Óvalo", null, () -> pickShape(T_OVAL)).show();
                     return true;
                 });
                 break;
             case "pen":
-                penBtn = b; b.glyph = penOff ? "⌖" : "✑"; b.tag = T_PEN; toolBtns.add(b);
+                penBtn = b; b.icon(penIcon()); b.tag = T_PEN; toolBtns.add(b);
                 b.setOnClickListener(v -> set("tool", tool == T_PEN ? T_DRAW : T_PEN));
                 b.setOnLongClickListener(v -> {
                     new Ui.Sheet(this).title("Pluma")
-                            .option(0, -1, "✑  Pluma", "Toca: punto recto · arrastra: curva · toca el 1er punto: cerrar", !penOff, () -> pickPen(false))
-                            .option(0, -1, "⌖  Vector distanciado", "El punto aparece unos 3 cm sobre el dedo; al soltar queda ahí. "
+                            .option(R.drawable.ico_pluma, -1, "Pluma", "Toca: punto recto · arrastra: curva · toca el 1er punto: cerrar", !penOff, () -> pickPen(false))
+                            .option(R.drawable.ico_distanciado, -1, "Vector distanciado", "El punto aparece unos 3 cm sobre el dedo; al soltar queda ahí. "
                                     + "Apoya el dedo sobre un punto para moverlo", penOff, () -> pickPen(true)).show();
                     return true;
                 });
@@ -1006,14 +1062,14 @@ public class DualDrawActivity extends Activity implements Link.Listener {
     private void pickShape(int t) {
         shapeVar = t;
         prefs.edit().putInt("dwShapeVar", t).apply();
-        if (shapeBtn != null) { shapeBtn.glyph = shapeGlyph(t); shapeBtn.tag = t; shapeBtn.invalidate(); }
+        if (shapeBtn != null) { shapeBtn.icon(shapeIcon(t)); shapeBtn.tag = t; shapeBtn.invalidate(); }
         set("tool", t);
     }
 
     private void pickPen(boolean off) {
         penOff = off;
         prefs.edit().putBoolean("dwPenOff", off).apply();
-        if (penBtn != null) { penBtn.glyph = off ? "⌖" : "✑"; penBtn.invalidate(); }
+        if (penBtn != null) { penBtn.icon(penIcon()); }
         set("tool", T_PEN);
     }
 
@@ -1052,9 +1108,9 @@ public class DualDrawActivity extends Activity implements Link.Listener {
                 android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
                 g.setCornerRadius(dp(14));
                 boolean on = FONTS[i][0].equals(v.font);
-                g.setColor(on ? GREEN : 0x1F2FA866);
+                g.setColor(on ? ORANGE : KEY);
                 fbs.get(i).setBackground(g);
-                fbs.get(i).setTextColor(on ? Color.WHITE : INK_DARK);
+                fbs.get(i).setTextColor(on ? ON_INK : INK);
             }
         };
         for (String[] f : FONTS) {
@@ -1077,15 +1133,15 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         TextView sz = label("", 14);
         Runnable showSize = () -> sz.setText("Tamaño " + Math.round(v.tsize));
         showSize.run();
-        row.addView(pill("−", w -> { v.tsize = Math.max(6, v.tsize * 0.85f); showSize.run(); }));
+        row.addView(pill(R.drawable.ico_menos, "", w -> { v.tsize = Math.max(6, v.tsize * 0.85f); showSize.run(); }));
         row.addView(sz);
-        row.addView(pill("+", w -> { v.tsize = Math.min(doc.H, v.tsize / 0.85f); showSize.run(); }));
+        row.addView(pill(R.drawable.ico_mas, "", w -> { v.tsize = Math.min(doc.H, v.tsize / 0.85f); showSize.run(); }));
         View sw = new View(this);
         Runnable showColor = () -> {
             android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
             g.setShape(android.graphics.drawable.GradientDrawable.OVAL);
             g.setColor(v.fill);
-            g.setStroke(dp(2), 0x33000000);
+            g.setStroke(dp(2), 0x33FFFFFF);
             sw.setBackground(g);
         };
         showColor.run();
@@ -1126,12 +1182,15 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         List<android.widget.CheckBox> cbs = new ArrayList<>();
-        for (String[] t : CATALOG) {
+        for (Kind t : CATALOG) {
             android.widget.CheckBox cb = new android.widget.CheckBox(this);
-            cb.setText(t[1] + "   " + t[2].replace(" (mantén para elegir)", ""));
+            cb.setText(t.name.replace(" (mantén para elegir)", ""));
+            cb.setCompoundDrawables(ico(t.icon, 22, INK), null, null, null);
+            cb.setCompoundDrawablePadding(dp(12));
+            cb.setPadding(dp(8), dp(4), 0, dp(4));
             cb.setTextSize(15);
-            cb.setChecked(on.contains(t[0]));
-            cb.setTag(t[0]);
+            cb.setChecked(on.contains(t.id));
+            cb.setTag(t.id);
             cbs.add(cb);
             box.addView(cb);
         }
@@ -1151,8 +1210,6 @@ public class DualDrawActivity extends Activity implements Link.Listener {
                 }).show();
     }
 
-    private interface Each { void on(int i, Tool b); }
-
     /** Perilla de dirección (vector distanciado): la flecha apunta hacia donde aparece el circulito; se gira con el dedo. */
     private final class DirDial extends View {
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1161,12 +1218,12 @@ public class DualDrawActivity extends Activity implements Link.Listener {
             float w = getWidth(), cy = (getHeight() - 22 * dp) / 2f, cx = w / 2f, r = Math.min(cx, cy) - 4 * dp;
             p.setStyle(Paint.Style.FILL);
             p.setShadowLayer(4 * dp, 0, 1.5f * dp, 0x44000000);
-            p.setColor(Color.WHITE);
+            p.setColor(0xFF44484F);
             c.drawCircle(cx, cy, r, p);
             p.clearShadowLayer();
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(1.5f * dp);
-            p.setColor(0x33000000);
+            p.setColor(0x4DFFFFFF);
             for (int i = 0; i < 8; i++) {   // marcas cada 45°
                 double a = Math.toRadians(i * 45);
                 c.drawLine(cx + (float) Math.sin(a) * (r - 5 * dp), cy - (float) Math.cos(a) * (r - 5 * dp),
@@ -1180,7 +1237,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
             c.drawLine(cx, cy, ex, ey, p);
             p.setStyle(Paint.Style.FILL);
             c.drawCircle(ex, ey, 5 * dp, p);
-            p.setColor(INK_DARK);
+            p.setColor(INK);
             c.drawCircle(cx, cy, 3.5f * dp, p);
             p.setTextAlign(Paint.Align.CENTER);
             p.setTextSize(11 * dp);
@@ -1199,16 +1256,12 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         }
     }
 
-    /** Barrita flotante blanca sobre el lienzo (como la de selección). */
+    /** Barrita flotante sobre el lienzo (como la de selección). */
     private LinearLayout floatBar() {
         LinearLayout b = new LinearLayout(this);
         b.setGravity(Gravity.CENTER_VERTICAL);
         b.setPadding(dp(6), dp(2), dp(6), dp(2));
-        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-        g.setColor(0xF2FFFFFF);
-        g.setStroke(dp(1), 0x402FA866);
-        g.setCornerRadius(dp(18));
-        b.setBackground(g);
+        b.setBackground(panelBg(14));
         return b;
     }
 
@@ -1251,16 +1304,16 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         return l;
     }
 
-    private View grid(String[][] items, int cell, int cols, Each each) {
+    private View grid(List<Kind> items, int cell, int cols) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(0, dp(3), 0, dp(6));
-        for (int r = 0; r * cols < items.length; r++) {
+        for (int r = 0; r * cols < items.size(); r++) {
             LinearLayout row = new LinearLayout(this);
-            for (int c = 0; c < cols && r * cols + c < items.length; c++) {
-                int i = r * cols + c;
-                Tool b = new Tool(items[i][0], items[i][1], true);
-                each.on(i, b);
+            for (int c = 0; c < cols && r * cols + c < items.size(); c++) {
+                Kind k = items.get(r * cols + c);
+                Tool b = new Tool(k.icon, k.name);
+                wireTool(k.id, b);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(cell), dp(cell));
                 lp.setMargins(dp(2), dp(2), dp(2), dp(2));
                 row.addView(b, lp);
@@ -1423,7 +1476,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
             case "Subir": request(opj("layer", "a", "up", "i", i)); break;
             case "Bajar": request(opj("layer", "a", "down", "i", i)); break;
             case "Importar": pickImage(); break;
-            case "Vaciar": new Ui.Sheet(this).title("¿Vaciar la " + doc.layers.get(i).name + "?").message("Se puede deshacer con ↶.")
+            case "Vaciar": new Ui.Sheet(this).title("¿Vaciar la " + doc.layers.get(i).name + "?").message("Se puede deshacer.")
                     .button("Cancelar", false, null).button("Vaciar", true, () -> request(opj("clear", "i", i))).show(); break;
         }
     }
@@ -1491,11 +1544,14 @@ public class DualDrawActivity extends Activity implements Link.Listener {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(4), dp(2), dp(4), dp(2));
             android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-            g.setColor(i == doc.cur ? 0x402FA866 : 0x0D000000);
+            g.setColor(i == doc.cur ? 0x33F57C1F : 0x0DFFFFFF);
+            if (i == doc.cur) g.setStroke(dp(1), 0xB3F57C1F);
             g.setCornerRadius(dp(10));
             row.setBackground(g);
-            TextView eye = label(l.visible ? "👁" : "◌", 14);
-            eye.setGravity(Gravity.CENTER);
+            android.widget.ImageView eye = new android.widget.ImageView(this);
+            eye.setImageDrawable(ico(l.visible ? R.drawable.ico_ojo : R.drawable.ico_ojo_no, 18, l.visible ? INK : MUTED));
+            eye.setPadding(dp(6), dp(8), dp(6), dp(8));
+            eye.setContentDescription(l.visible ? "Ocultar capa" : "Mostrar capa");
             eye.setOnClickListener(v -> request(opj("layer", "a", "vis", "i", k, "v", !doc.layers.get(k).visible)));
             row.addView(eye, new LinearLayout.LayoutParams(dp(30), dp(34)));
             row.addView(new Thumb(l), new LinearLayout.LayoutParams(dp(54), dp(30)));
@@ -1843,7 +1899,6 @@ public class DualDrawActivity extends Activity implements Link.Listener {
             super(DualDrawActivity.this);
             this.over = over;
             this.tint = tint;
-            tintP.setColor(tint);
             setOrientation(VERTICAL);
             setWillNotDraw(false);
             setClickable(true);
@@ -1910,22 +1965,32 @@ public class DualDrawActivity extends Activity implements Link.Listener {
 
         @Override protected void onDraw(Canvas c) {
             RectF r = new RectF(0, 0, getWidth(), getHeight());
-            float rad = 20 * dp;
-            // sombra difuminada sobre el fondo gris (solo afuera del vidrio, para que no lo oscurezca)
-            android.graphics.Path out = new android.graphics.Path();
-            out.addRoundRect(r, rad, rad, android.graphics.Path.Direction.CW);
-            c.save();
-            c.clipOutPath(out);
-            Glass.shadow(c, r, rad, dp, false);
-            c.restore();
-            Glass.body(c, r, rad, dp, over == null || over.blur == null ? null : () -> {
-                RectF dst = new RectF(over.dst);
-                dst.offset(over.getLeft() - getLeft() - getTranslationX(), over.getTop() - getTop() - getTranslationY());
-                c.drawColor(BG);
-                c.drawBitmap(over.blur, null, dst, over.blurPaint);
-            });
-            // color del panel: blanco (con verde) o naranjo, sobre el vidrio
+            float rad = 16 * dp;
+            if (over != null) {   // flota sobre la obra: sombra suave (solo afuera) y la obra borrosa detrás
+                android.graphics.Path out = new android.graphics.Path();
+                out.addRoundRect(r, rad, rad, android.graphics.Path.Direction.CW);
+                c.save();
+                c.clipOutPath(out);
+                Glass.shadow(c, r, rad, dp, false);
+                c.restore();
+                if (over.blur != null) {
+                    RectF dst = new RectF(over.dst);
+                    dst.offset(over.getLeft() - getLeft() - getTranslationX(), over.getTop() - getTop() - getTranslationY());
+                    c.save();
+                    c.clipPath(out);
+                    c.drawColor(BG);
+                    c.drawBitmap(over.blur, null, dst, over.blurPaint);
+                    c.restore();
+                }
+            }
+            tintP.setStyle(Paint.Style.FILL);
+            tintP.setColor(over != null ? (tint & 0x00FFFFFF) | 0xEB000000 : tint);
             c.drawRoundRect(r, rad, rad, tintP);
+            // borde fino de luz
+            tintP.setStyle(Paint.Style.STROKE);
+            tintP.setStrokeWidth(dp);
+            tintP.setColor(LINE);
+            c.drawRoundRect(new RectF(dp / 2, dp / 2, getWidth() - dp / 2, getHeight() - dp / 2), rad, rad, tintP);
             if (resizing) {   // cambiando el tamaño: borde naranjo y esquina para arrastrar
                 Paint e = new Paint(Paint.ANTI_ALIAS_FLAG);
                 e.setStyle(Paint.Style.STROKE);
@@ -1936,37 +2001,27 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         }
     }
 
-    /** Botón de herramienta: símbolo grande y nombre chico; encendido = naranja. */
+    /** Botón de herramienta: un ícono de línea; encendido = naranjo. El nombre aparece al mantener presionado. */
     private final class Tool extends View {
-        String glyph;
-        final String name;
-        final boolean small;
-        boolean on, orange;
+        private android.graphics.drawable.Drawable icon;
+        boolean on;
         int tag = -1;
-        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), bg = new Paint(Paint.ANTI_ALIAS_FLAG);
-        Tool(String glyph, String name, boolean small) {
+        private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Tool(int icon, String name) {
             super(DualDrawActivity.this);
-            this.glyph = glyph; this.name = name; this.small = small;
-            p.setTextAlign(Paint.Align.CENTER);
-            p.setColor(Color.WHITE);
-            p.setShadowLayer(2 * dp, 0, dp / 2, 0x99000000);
+            icon(icon);
+            setContentDescription(name);
             setOnLongClickListener(v -> { Toast.makeText(getContext(), name, Toast.LENGTH_SHORT).show(); return true; });
         }
+        void icon(int res) { icon = getDrawable(res).mutate(); invalidate(); }
         @Override protected void onDraw(Canvas c) {
-            // solo el símbolo (el nombre aparece al mantener presionado)
-            float w = getWidth(), hh = getHeight();
-            if (orange) {
-                bg.setColor(on ? Color.WHITE : isPressed() ? 0x59FFFFFF : 0x2EFFFFFF);
-                p.setColor(on ? ORANGE : Color.WHITE);
-            } else {
-                bg.setColor(on ? GREEN : isPressed() ? 0x332FA866 : 0x0F000000);
-                p.setColor(on ? Color.WHITE : INK_DARK);
-            }
-            p.clearShadowLayer();
-            c.drawRoundRect(new RectF(0, 0, w, hh), 11 * dp, 11 * dp, bg);
-            p.setTextSize(Math.min(hh, w) * 0.5f);
-            Paint.FontMetrics fm = p.getFontMetrics();
-            c.drawText(glyph, w / 2, hh / 2 - (fm.ascent + fm.descent) / 2, p);
+            int w = getWidth(), hh = getHeight();
+            bg.setColor(on ? ORANGE : isPressed() ? KEY_DOWN : KEY);
+            c.drawRoundRect(new RectF(0, 0, w, hh), 10 * dp, 10 * dp, bg);
+            int s = Math.round(Math.min(Math.min(w, hh) * 0.56f, 24 * dp)), x = (w - s) / 2, y = (hh - s) / 2;
+            icon.setBounds(x, y, x + s, y + s);
+            icon.setTint(on ? ON_INK : INK);
+            icon.draw(c);
         }
         @Override protected void drawableStateChanged() { super.drawableStateChanged(); invalidate(); }
     }
@@ -1975,33 +2030,34 @@ public class DualDrawActivity extends Activity implements Link.Listener {
 
     /** Perilla vertical (como una mesa de audio). */
     private final class Fader extends View {
-        final String name;
+        final android.graphics.drawable.Drawable icon;
         final float min, max;
         final FSet cb;
         float val;
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), t = new Paint(Paint.ANTI_ALIAS_FLAG);
-        Fader(String name, float min, float max, FSet cb) {
+        Fader(int icon, float min, float max, FSet cb) {
             super(DualDrawActivity.this);
-            this.name = name; this.min = min; this.max = max; this.cb = cb;
+            this.icon = ico(icon, 16, MUTED); this.min = min; this.max = max; this.cb = cb;
             t.setTextAlign(Paint.Align.CENTER);
-            t.setColor(Color.WHITE);
-            t.setShadowLayer(2 * dp, 0, dp / 2, 0x99000000);
+            t.setColor(INK);
+            t.setTypeface(font());
         }
         void set(float v) { val = Math.max(min, Math.min(max, v)); invalidate(); }
-        private RectF track() { return new RectF(getWidth() / 2f - 5 * dp, 30 * dp, getWidth() / 2f + 5 * dp, getHeight() - 22 * dp); }
+        private RectF track() { return new RectF(getWidth() / 2f - 3 * dp, 44 * dp, getWidth() / 2f + 3 * dp, getHeight() - 14 * dp); }
         @Override protected void onDraw(Canvas c) {
             RectF tr = track();
-            t.clearShadowLayer();
-            t.setTextSize(13 * dp);
-            c.drawText(name, getWidth() / 2f, 13 * dp, t);
+            int ix = Math.round(getWidth() / 2f - 8 * dp);
+            icon.setBounds(ix, 0, ix + dp(16), dp(16));
+            icon.draw(c);
             t.setTextSize(11 * dp);
-            c.drawText(String.valueOf(Math.round(val)), getWidth() / 2f, 26 * dp, t);
-            p.setColor(0x40FFFFFF);
-            c.drawRoundRect(tr, 5 * dp, 5 * dp, p);
+            c.drawText(String.valueOf(Math.round(val)), getWidth() / 2f, 29 * dp, t);
+            p.setColor(0x26FFFFFF);
+            c.drawRoundRect(tr, 3 * dp, 3 * dp, p);
             float f = (val - min) / (max - min), y = tr.bottom - f * tr.height();
+            p.setColor(ORANGE);
+            c.drawRoundRect(new RectF(tr.left, y, tr.right, tr.bottom), 3 * dp, 3 * dp, p);
             p.setColor(Color.WHITE);
-            c.drawRoundRect(new RectF(tr.left, y, tr.right, tr.bottom), 5 * dp, 5 * dp, p);
-            c.drawRoundRect(new RectF(getWidth() / 2f - 13 * dp, y - 5 * dp, getWidth() / 2f + 13 * dp, y + 5 * dp), 4 * dp, 4 * dp, p);
+            c.drawCircle(getWidth() / 2f, y, 9 * dp, p);
         }
         @Override public boolean onTouchEvent(MotionEvent e) {
             RectF tr = track();
@@ -2023,13 +2079,12 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         void set(float v) { val = Math.max(0, Math.min(1, v)); invalidate(); }
         @Override protected void onDraw(Canvas c) {
             float y = getHeight() / 2f, x0 = 10 * dp, x1 = getWidth() - 10 * dp, x = x0 + val * (x1 - x0);
-            p.setColor(0x26000000);
+            p.setColor(0x26FFFFFF);
             c.drawRoundRect(new RectF(x0, y - 3 * dp, x1, y + 3 * dp), 3 * dp, 3 * dp, p);
-            p.setColor(GREEN);
+            p.setColor(ORANGE);
             c.drawRoundRect(new RectF(x0, y - 3 * dp, x, y + 3 * dp), 3 * dp, 3 * dp, p);
-            c.drawCircle(x, y, 8 * dp, p);
             p.setColor(Color.WHITE);
-            c.drawCircle(x, y, 5 * dp, p);
+            c.drawCircle(x, y, 8 * dp, p);
         }
         @Override public boolean onTouchEvent(MotionEvent e) {
             float x0 = 10 * dp, x1 = getWidth() - 10 * dp;
@@ -2088,15 +2143,20 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         ValueBar() {
             super(DualDrawActivity.this);
             t.setTextAlign(Paint.Align.CENTER);
-            t.setColor(INK_DARK);
+            t.setColor(INK);
+            t.setTypeface(font());
         }
         private RectF track() { return new RectF(dp(10), dp(40), getWidth() - dp(10), getHeight() - dp(26)); }
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), hh = getHeight();
-            p.setColor(0xF2FFFFFF);
+            p.setColor(PANEL);
             c.drawRoundRect(new RectF(0, 0, w, hh), dp(18), dp(18), p);
             t.setTextSize(10 * dp);
-            c.drawText("⇄ lado", w / 2, dp(14), t);
+            android.graphics.drawable.Drawable side = ico(R.drawable.ico_lado, 14, MUTED);   // toca aquí: cambia de lado
+            c.save();
+            c.translate(w / 2 - dp(7), dp(4));
+            side.draw(c);
+            c.restore();
             t.setTextSize(12 * dp);
             c.drawText(Math.round(valueLevel * 100) + "%", w / 2, dp(32), t);
             RectF tr = track();
@@ -2107,15 +2167,15 @@ public class DualDrawActivity extends Activity implements Link.Listener {
             wedge.lineTo(tr.right - dp(4), tr.top);
             wedge.lineTo(tr.left + dp(4), tr.top);
             wedge.close();
-            p.setColor(0x1F000000);
+            p.setColor(0x26FFFFFF);
             c.drawPath(wedge, p);
             float y = tr.bottom - valueLevel * tr.height();
             c.save();
             c.clipRect(tr.left, y, tr.right, tr.bottom);
-            p.setColor(GREEN);
+            p.setColor(ORANGE);
             c.drawPath(wedge, p);
             c.restore();
-            p.setColor(INK_DARK);
+            p.setColor(INK);
             c.drawRoundRect(new RectF(dp(6), y - dp(3), w - dp(6), y + dp(3)), dp(3), dp(3), p);
             // muestra del grosor real a este zoom
             float r = Math.max(1, size * 0.5f * valueLevel * (editor != null && editor.zoom > 0 ? editor.zoom : 1));
@@ -2288,7 +2348,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
                 String zs = zx >= 10 ? Math.round(zx) + "×" : String.format(java.util.Locale.ROOT, "%.1f×", zx);
                 c.drawText(doc.W + " × " + doc.H + " px · zoom " + zs + " · " + Updater.installed(getContext()), 8 * dp, getHeight() - 8 * dp, info);
                 if (System.currentTimeMillis() - palmAt < 1500) {
-                    c.drawText("✋ toque ancho ignorado (palma)", 8 * dp, getHeight() - 24 * dp, info);
+                    c.drawText("Toque ancho ignorado (palma)", 8 * dp, getHeight() - 24 * dp, info);
                     postInvalidateDelayed(1600);
                 }
             }
