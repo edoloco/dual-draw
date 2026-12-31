@@ -3,7 +3,6 @@ package cl.dualdraw;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
-import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -35,17 +34,17 @@ public class Ui {
             PALETTE = 21, HOME = 22, SEND = 23, PAGES = 24, PLUS = 25, GRID = 26, TRASH = 27, IMAGE = 28, CLOCK = 29, FOLDER = 30, WIDGETS = 31, BATTERY = 32, ALIGN = 33, CHAIN = 34;
 
     public static boolean night(Context c) {
-        return (c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        return true;   // DUAL Draw es siempre oscuro (grafito), también las ventanas de menú
     }
 
-    static int surface(boolean n) { return n ? 0xFF1E2934 : 0xFFF7F9FB; }
+    static int surface(boolean n) { return n ? 0xFF2C2F34 : 0xFFF7F9FB; }
     static int row(boolean n) {
         if (CardTheme.isGlass()) return n ? 0x26FFFFFF : 0x80FFFFFF;   // filas translúcidas sobre el cristal
-        return n ? 0xFF253445 : 0xFFFFFFFF;
+        return n ? 0xFF383B41 : 0xFFFFFFFF;
     }
-    static int fg(boolean n) { return n ? 0xFFE6EDF3 : 0xFF1D2733; }
-    static int muted(boolean n) { return n ? 0xFF93A4B5 : 0xFF5B6B7A; }
-    static int accent(boolean n) { return n ? 0xFF5CC3CF : 0xFF1F7F8C; }
+    static int fg(boolean n) { return n ? 0xFFE9EBEE : 0xFF1D2733; }
+    static int muted(boolean n) { return n ? 0xFFA3A8AF : 0xFF5B6B7A; }
+    static int accent(boolean n) { return n ? 0xFFF57C1F : 0xFF1F7F8C; }
 
     /** Constructor de diálogos. */
     public static class Sheet {
@@ -143,7 +142,19 @@ public class Ui {
             rowV.setClickable(true);
             rowV.setFocusable(true);
             rowV.setForeground(a.getDrawable(android.R.drawable.list_selector_background));
-            if (icon > 0) {
+            if (icon >= 0x7f000000) {   // ícono de res/drawable (ico_*)
+                android.widget.ImageView iv = new android.widget.ImageView(a);
+                iv.setImageDrawable(a.getDrawable(icon).mutate());
+                iv.setColorFilter(selected ? accent(n) : fg(n));
+                iv.setPadding(px(11), px(11), px(11), px(11));
+                GradientDrawable ib = new GradientDrawable();
+                ib.setColor(surface(n));
+                ib.setCornerRadius(px(12));
+                iv.setBackground(ib);
+                LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(px(46), px(46));
+                ip.setMarginEnd(px(12));
+                rowV.addView(iv, ip);
+            } else if (icon > 0) {
                 LineIcon li = new LineIcon(a, icon, highlight, selected);
                 LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(px(52), px(52));
                 ip.setMarginEnd(px(12));
@@ -214,7 +225,7 @@ public class Ui {
             b.setEllipsize(TextUtils.TruncateAt.END);
             GradientDrawable g = new GradientDrawable();
             g.setCornerRadius(px(22));
-            if (primary) { g.setColor(accent(n)); b.setTextColor(n ? 0xFF102029 : 0xFFFFFFFF); }
+            if (primary) { g.setColor(accent(n)); b.setTextColor(n ? 0xFF1C1D20 : 0xFFFFFFFF); }
             else { g.setColor(0x00000000); b.setTextColor(accent(n)); }
             b.setBackground(g);
             b.setClickable(true);
@@ -297,7 +308,7 @@ public class Ui {
 
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight(), cx = w / 2, cy = h / 2;
-            bgP.setColor(selected ? ((accent(n) & 0x00FFFFFF) | 0x1F000000) : (n ? 0xFF1E2934 : 0xFFEEF2F5));
+            bgP.setColor(selected ? ((accent(n) & 0x00FFFFFF) | 0x1F000000) : (n ? 0xFF2C2F34 : 0xFFEEF2F5));
             c.drawRoundRect(new RectF(0, 0, w, h), 14 * dp, 14 * dp, bgP);
             int ink = fg(n);
             st.setColor(ink);

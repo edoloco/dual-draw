@@ -142,7 +142,7 @@ final class CardTheme {
         if (glass == GLASS_INTENSE) return dark(deskColor(night)) ? 0xA6141C26 : 0xB3F2F5F8;   // esmerilado: deja ver lo de atrás
         if (glass == GLASS_AERO) return (shade(aeroTint(), 0.6f) & 0x00FFFFFF) | 0xC8000000;
         if (color != 0) return color;
-        return night ? 0xFF1E2934 : 0xFFF7F9FB;
+        return night ? 0xFF2C2F34 : 0xFFF7F9FB;
     }
 
     /** Aclara (k > 0) u oscurece (k < 0) un color. */
