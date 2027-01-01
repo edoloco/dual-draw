@@ -30,6 +30,9 @@ import java.util.concurrent.Executors;
  * Conexión entre los dos teléfonos por el WiFi local (TCP, una línea JSON por mensaje).
  * El extendido (dueño del documento) espera conexiones y se anuncia por difusión UDP cada 2 s;
  * el principal escucha el anuncio y se conecta. También se puede escribir la IP a mano.
+ * Windows bloquea lo que entra en redes "públicas" (así clasifica la zona WiFi de un teléfono): no le llega ni el
+ * anuncio ni la conexión. Por eso el PC, con cualquier papel, es el que llama (callTo): al teléfono que le da
+ * internet y a la última IP conocida; y el principal también acepta conexiones.
  * Todo lo que se envía sale por UNA sola fila, en orden.
  * Puertos propios (47832/47833) para no chocar con ChronOS (47820/47821) ni con DUAL Motion (47830/47831).
  */
@@ -41,6 +44,9 @@ public final class Net {
 
     public static final int PORT = 47832, BEACON = 47833;
     private static final String HELLO = "DUALDRAW";
+
+    /** PC: a quién llamar sin esperar el anuncio (las puertas de enlace). En los teléfonos es null. */
+    static volatile java.util.function.Supplier<java.util.List<String>> callTo;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService out = Executors.newSingleThreadExecutor();
@@ -79,6 +85,7 @@ public final class Net {
         state(false, "Esperando al principal…");
         new Thread(this::acceptLoop, "dm-accept").start();
         new Thread(this::beaconLoop, "dm-beacon").start();
+        if (callTo != null) new Thread(this::retryLoop, "dm-retry").start();
         main.postDelayed(beat, 3000);
     }
 
@@ -90,13 +97,14 @@ public final class Net {
         state(false, "Buscando el extendido…");
         new Thread(this::listenBeacon, "dm-listen").start();
         new Thread(this::retryLoop, "dm-retry").start();
+        new Thread(this::acceptLoop, "dm-accept").start();   // un PC como extendido llama él
         main.postDelayed(beat, 3000);
     }
 
     /** Conectarse a una IP escrita a mano. */
     public void connectTo(String ip) {
         manualIp = ip;
-        if (!host && sock == null) new Thread(() -> connect(ip), "dm-connect").start();
+        if ((!host || callTo != null) && sock == null) new Thread(() -> connect(ip), "dm-connect").start();
     }
 
     public void stop() {
@@ -141,7 +149,7 @@ public final class Net {
         }
     };
 
-    // ---------------------------------------------------------------- extendido: espera y se anuncia
+    // ---------------------------------------------------------------- esperar conexiones, y el extendido se anuncia
     private void acceptLoop() {
         try {
             ServerSocket ss = new ServerSocket();
@@ -150,11 +158,12 @@ public final class Net {
             server = ss;
             while (running) {
                 Socket s = ss.accept();
+                if (!host && sock != null) { s.close(); continue; }   // principal ya conectado: se queda con la que tiene
                 closeSock(); // una conexión nueva reemplaza a la anterior
                 attach(s);
             }
         } catch (Exception e) {
-            if (running) main.postDelayed(() -> { if (running && host) new Thread(this::acceptLoop).start(); }, 2000);
+            if (running) main.postDelayed(() -> { if (running) new Thread(this::acceptLoop).start(); }, 2000);
         }
     }
 
@@ -204,12 +213,14 @@ public final class Net {
         } catch (Exception ignored) { }
     }
 
-    /** Si el anuncio no llega (algunas redes lo bloquean), prueba con la última IP conocida. */
+    /** Si el anuncio no llega (algunas redes lo bloquean), prueba con la última IP conocida y, en el PC, con callTo. */
     private void retryLoop() {
         while (running) {
             String ip = manualIp;
             if (sock == null && !connecting && ip != null && !ip.isEmpty()) connect(ip);
-            try { Thread.sleep(5000); } catch (InterruptedException e) { return; }
+            java.util.function.Supplier<java.util.List<String>> more = callTo;
+            if (sock == null && more != null) for (String g : more.get()) if (!g.equals(ip)) connect(g);
+            try { Thread.sleep(more != null ? 2500 : 5000); } catch (InterruptedException e) { return; }
         }
     }
 
@@ -219,6 +230,7 @@ public final class Net {
         try {
             Socket s = new Socket();
             s.connect(new InetSocketAddress(ip, PORT), 3000);
+            if (!running || host && sock != null) { s.close(); return; }   // mientras tanto entró una conexión
             manualIp = ip;
             attach(s);
         } catch (Exception ignored) {
@@ -265,15 +277,16 @@ public final class Net {
 
     private void state(boolean on, String info) { main.post(() -> listener.onState(on, info)); }
 
-    /** IP de este teléfono en el WiFi (para escribirla en el otro). */
+    /** IP de este equipo en el WiFi (para escribirla en el otro); si está en varias redes, todas. */
     public static String localIp() {
+        StringBuilder sb = new StringBuilder();
         try {
             for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
-                if (!ni.isUp() || ni.isLoopback()) continue;
+                if (!ni.isUp() || ni.isLoopback() || ni.getName().startsWith("rmnet") || ni.getName().startsWith("ccmni")) continue;   // (ni los datos móviles)
                 for (InetAddress a : Collections.list(ni.getInetAddresses()))
-                    if (a instanceof Inet4Address && !a.isLoopbackAddress()) return a.getHostAddress();
+                    if (a instanceof Inet4Address && !a.isLoopbackAddress() && !a.isLinkLocalAddress()) sb.append(sb.length() > 0 ? " · " : "").append(a.getHostAddress());
             }
         } catch (Exception ignored) { }
-        return "?";
+        return sb.length() > 0 ? sb.toString() : "?";
     }
 }

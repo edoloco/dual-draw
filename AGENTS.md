@@ -95,4 +95,7 @@ Igual que DUAL Motion: **las mismas clases Java de la app**, compiladas para PC 
   mesa (herramientas | lienzo | navegador, color y capas), `dispatchKeyEvent` los atajos, `onWheelTicks` la rueda,
   `strokeDamage` repinta solo la zona del trazo (`DrawDoc.fresh`), `saveAs` guarda con la ventana de Windows.
 - Parte en `solo`; ☰ › Usar con un teléfono permite ser Principal o Extendido con la misma conexión de siempre.
+- Conexión: Windows bloquea lo que entra cuando la red es "pública" (así clasifica la zona WiFi de un teléfono). Por eso el PC
+  siempre **llama**: `Gateways` da las puertas de enlace (= el teléfono que le da internet) a `Net.callTo`, y el principal
+  también acepta conexiones, para el caso del PC como extendido.
 - Datos en `%APPDATA%\DUAL Draw`. Para probar: `-Ddd.role=view|edit|solo`, `-Ddd.phone=true` (pantalla de teléfono), `-Ddd.scale=1.5`.

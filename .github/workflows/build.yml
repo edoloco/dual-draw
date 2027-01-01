@@ -95,6 +95,8 @@ jobs:
         shell: pwsh
         timeout-minutes: 5
         run: |
+          java --enable-preview -cp desktop/build/jar/dualdraw.jar cl.dualdraw.Gateways
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           $env:APPDATA = "$env:RUNNER_TEMP\datos"
           java "-Dsun.java2d.uiScale=1" "-Dstdout.encoding=UTF-8" desktop/prueba/Prueba.java "out/DUAL Draw/DUAL Draw.exe"
 
