@@ -321,8 +321,8 @@ public class DualDrawActivity extends Activity implements Link.Listener {
 
     /** ☰: conexión, actualizar, cambiar de papel, cerrar. */
     private void appMenu() {
-        new Ui.Sheet(this).title("DUAL Draw").message((desk ? "Este PC: " : "Este teléfono: ") + roleName() + (linked() ? (online() ? " · conectado" : " · buscando al otro teléfono") : ""))
-                .optionIf(!deskSolo(), R.drawable.ico_wifi, "Conexión", "IP de este " + (desk ? "PC" : "teléfono") + " y conectar a mano", this::connectionDialog)
+        new Ui.Sheet(this).title("DUAL Draw").message((desk ? "Este PC: " : "Este teléfono: ") + roleName() + (linked() ? (online() ? " · conectado" : " · sin conexión") : ""))
+                .optionIf(!deskSolo(), R.drawable.ico_wifi, "Conexión", "Elegir con qué equipo conectarse", this::connectionDialog)
                 .optionIf(desk, R.drawable.ico_ajustes, "Atajos y tableta", "Teclado, mouse y lápiz", this::shortcuts)
                 .option(R.drawable.ico_actualizar, "Buscar actualización", desk ? "Tienes la " + Updater.installed(this) : "Actualiza los dos teléfonos juntos", () -> Updater.check(this))
                 .option(R.drawable.ico_telefono, desk ? "Usar con un teléfono" : "Cambiar el papel de este teléfono", desk ? "O volver a usar solo este PC" : "Principal, Extendido o un solo teléfono", () -> {
@@ -347,23 +347,23 @@ public class DualDrawActivity extends Activity implements Link.Listener {
                 + "\n\nTableta: " + System.getProperty("dd.tablet", "sin información")).button("Listo", true, null).show();
     }
 
+    /** La lista de equipos de la conexión, si está abierta (Vincular). */
+    private Vincular links;
+
+    /** Conexión: con qué equipo, elegir otro, desconectar. */
     private void connectionDialog() {
-        android.widget.EditText ip = new android.widget.EditText(this);
-        ip.setHint("IP del otro teléfono (ej. 192.168.43.1)");
-        ip.setText(prefs.getString("ip", ""));
-        ip.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
-        new Ui.Sheet(this).title("Conexión")
-                .message((desk ? "Este PC: " : "Este teléfono: ") + roleName() + "\nIP en el WiFi: " + Net.localIp() + "\nEstado: "
-                        + (online() ? "conectado con " + LinkService.peer() : "sin conexión") + "\n\nLos dos " + (desk ? "equipos" : "teléfonos") + " deben estar en el mismo WiFi "
-                        + "(o en la zona WiFi de uno de ellos). Se encuentran solos; si no, escribe aquí la IP del otro.")
-                .view(ip)
-                .button("Cerrar", false, null)
-                .button("Conectar", true, () -> {
-                    String v = ip.getText().toString().trim();
-                    if (v.isEmpty()) return;
-                    prefs.edit().putString("ip", v).apply();
-                    LinkService.connectTo(v);
-                }).show();
+        if (!linked()) {
+            Toast.makeText(this, "Modo un solo teléfono: no usa conexión", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (links != null) links.close();
+        links = Vincular.open(this, LinkService::net, "Conexión");
+    }
+
+    /** Cambió algo de la conexión (la lista, el estado o alguien pide conectarse). */
+    void linkChanged() {
+        if (links != null) links.refresh();
+        if (linked()) Vincular.question(this, LinkService.net());
     }
 
     // ======================= tamaño del dibujo =======================
@@ -461,6 +461,12 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         if (mode == null || doc == null) return;   // eligiendo el papel: todavía no hay dibujo (antes se caía aquí)
         open = true;
         hub.add(this);
+        if (linked()) {
+            h.post(this::linkChanged);   // si alguien pidió conectarse mientras no se veía
+            // principal que nunca se ha conectado: con quién, apenas parte
+            if ("view".equals(mode) && prefs.getString("last:view", null) == null)
+                h.postDelayed(() -> { if (open && !online() && links == null) connectionDialog(); }, 900);
+        }
         if (online()) { hub.send("dwOpen"); if (editing()) { sendFull(); sendState(); } else hub.send("dwHello"); }
         changed();
     }
@@ -474,7 +480,7 @@ public class DualDrawActivity extends Activity implements Link.Listener {
         super.onPause();
     }
 
-    @Override protected void onDestroy() { if (live == this) live = null; super.onDestroy(); }
+    @Override protected void onDestroy() { if (live == this) live = null; if (links != null) links.close(); super.onDestroy(); }
 
     private void closeBoth() {
         if (online()) hub.send("dwClose");

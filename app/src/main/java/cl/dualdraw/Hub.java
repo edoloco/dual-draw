@@ -44,4 +44,11 @@ final class Hub implements Net.Listener {
         on = connected;
         for (Link.Listener l : ls) l.onState(connected ? Link.CONNECTED : Link.WAITING, info);
     }
+
+    /** La lista de equipos, una solicitud o un aviso de la conexión: los muestra la pantalla abierta. */
+    @Override public void onDevices() { DualDrawActivity a = DualDrawActivity.live; if (a != null) a.linkChanged(); }
+    @Override public void onNote(String t) {
+        DualDrawActivity a = DualDrawActivity.live;
+        if (a != null) android.widget.Toast.makeText(a, t, android.widget.Toast.LENGTH_LONG).show();
+    }
 }
