@@ -37,7 +37,11 @@ La app también corre en **Windows** (ver "Windows (PC)"): el mismo código, con
 - `DualDrawActivity` — todo lo de pantalla: papel, principal con paneles fijos (`buildViewer` → `fixedRow`),
   extendido (`buildEditor`), herramientas, pluma, balde, texto, transformar, PNG/PSD, ☰ (`appMenu`).
 - `DrawDoc` — el documento (capas de bits + formas vectoriales `VShape`), órdenes `apply`, deshacer, PSD.
-- `Net` — TCP por WiFi (puerto **47832**, anuncio UDP **47833**, "DUALDRAW"), una sola fila de envío, latido.
+- `Net` — TCP por WiFi (puerto **47832**, anuncio UDP **47833**, "DUALDRAW"), una sola fila de envío, latido y
+  **vinculación** (ver abajo). Es el mismo archivo en DUAL Motion (cambian las constantes de arriba y `compat`): un arreglo
+  aquí va también allá.
+- `Vincular` — la ventana Conexión (equipos a la vista, elegir, desconectar, olvidar; Más… = nombre de este equipo e IP a
+  mano) y la pregunta "«X» quiere conectarse".
 - `LinkService` — servicio en primer plano dueño de `Net`; atiende `dwOpen` (abre la otra mitad: `startActivity`
   y, si no aparece, aviso a pantalla completa), `ddUpdate`, `ddMsg`; lo demás va a `Hub`.
 - `Hub` / `Link` — puente con la misma forma que tenía en ChronOS (`hub.send(t, k, v…)`, `Link.Listener`).
@@ -55,6 +59,16 @@ La app también corre en **Windows** (ver "Windows (PC)"): el mismo código, con
   tamaño y borrador suave son propios o adaptados. Licencias en `assets/licencias/iconos.txt`. **No usar emojis ni símbolos
   de texto como íconos**: cada teléfono los dibuja distinto. Se tiñen con `ico(res, tamaño, color)`.
 - Herramienta nueva: una línea en `CATALOG` (`Kind`: id, ícono, nombre) y su caso en `wireTool`.
+
+## Vinculación (con quién se conecta)
+
+- **Nunca se conecta con un equipo que nadie eligió.** Uno elige al otro en la lista; al otro le sale la pregunta (o un aviso
+  si la pantalla no está a la vista). Aceptado, los dos guardan una clave común (prefs `peers`) y desde ahí se reconectan
+  solos con el último usado de ese papel (`last:PAPEL`). Así caben varias parejas en la misma red. Conectado = ocupado.
+- Cada equipo: `devId` al azar, nombre (`devName` o el del sistema) y un número de 3 cifras, porque hay muchos iguales.
+- Versiones sin vinculación no se conectan: se les manda un `ddMsg` que pide actualizar y salen en la lista como "anterior".
+- Lo que no se arregla desde aquí: redes que separan a los equipos entre sí (invitados, algunas zonas WiFi).
+- La prueba con varios equipos simulados está en DUAL Motion (`desktop/test/red.py`).
 
 ## Sincronía
 
@@ -95,7 +109,8 @@ Igual que DUAL Motion: **las mismas clases Java de la app**, compiladas para PC 
   mesa (herramientas | lienzo | navegador, color y capas), `dispatchKeyEvent` los atajos, `onWheelTicks` la rueda,
   `strokeDamage` repinta solo la zona del trazo (`DrawDoc.fresh`), `saveAs` guarda con la ventana de Windows.
 - Parte en `solo`; ☰ › Usar con un teléfono permite ser Principal o Extendido con la misma conexión de siempre.
-- Conexión: Windows bloquea lo que entra cuando la red es "pública" (así clasifica la zona WiFi de un teléfono). Por eso el PC
-  siempre **llama**: `Gateways` da las puertas de enlace (= el teléfono que le da internet) a `Net.callTo`, y el principal
-  también acepta conexiones, para el caso del PC como extendido.
+- Conexión: en redes "públicas" (las nuevas y la zona WiFi de un teléfono) Windows no deja entrar nada que no sea respuesta.
+  Por eso al anuncio del PC se le contesta directo; un teléfono que elige un PC pone `want` en su anuncio y el PC llama; y si
+  no se ve a nadie con la lista abierta, `sweep` saluda a las 254 direcciones de la red. `Gateways` da además la puerta de
+  enlace. Ningún camino puede depender de que al PC lo llamen ni de que el teléfono sea quien da internet.
 - Datos en `%APPDATA%\DUAL Draw`. Para probar: `-Ddd.role=view|edit|solo`, `-Ddd.phone=true` (pantalla de teléfono), `-Ddd.scale=1.5`.

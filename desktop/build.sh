@@ -3,7 +3,7 @@
 # comparte tal cual. Deja desktop/build/jar/dualdraw.jar (ejecutable con: java -jar dualdraw.jar).
 set -e
 cd "$(dirname "$0")/.."
-SHARED="Aero CardTheme ColorWheel DrawDoc DualDrawActivity Glass Hub Knob Link Net Ui"
+SHARED="Aero CardTheme ColorWheel DrawDoc DualDrawActivity Glass Hub Knob Link Net Ui Vincular"
 rm -rf desktop/build
 mkdir -p desktop/build/classes/drawable desktop/build/classes/fonts desktop/build/classes/licencias desktop/build/gen/cl/dualdraw desktop/build/jar
 # los íconos de res/drawable: R.java con un número por ícono, y los XML adentro del programa

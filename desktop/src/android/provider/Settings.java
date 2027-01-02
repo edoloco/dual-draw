@@ -6,4 +6,5 @@ public class Settings {
             ACTION_MANAGE_UNKNOWN_APP_SOURCES = "settings.unknown", ACTION_WIFI_SETTINGS = "settings.wifi",
             ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS = "settings.battery";
     public static boolean canDrawOverlays(android.content.Context c) { return true; }
+    public static class Global { public static String getString(android.content.ContentResolver r, String k) { return null; } }
 }
